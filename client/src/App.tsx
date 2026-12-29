@@ -6,6 +6,7 @@ import { Intro, DEFAULT_DEV_PARAMS, type DevParams } from "./Intro";
 import { HouseJourney, normalizeHouseState, type HouseState } from "./HouseJourney";
 import { DevDrawer, DEV_LAYOUT } from "./DevDrawer";
 import { SyncDrawer } from "./SyncDrawer";
+import { NavigationDrawer } from "./NavigationDrawer";
 import { StarMap, type StarMapNode } from "./StarMap";
 import { ConnectorPlayer } from "./ConnectorPlayer";
 import { TapComboLine, useTapCombo } from "./TapCombo";
@@ -2000,6 +2001,23 @@ export function App() {
       tapCombo={tapCombo.api}
     />
     <SyncDrawer />
+    <NavigationDrawer
+      discovered={data.discovered}
+      beat={data.beat}
+      finale={data.finale}
+      introDone={introDone}
+      locationLabel={location}
+      approachStep={data.approachStep}
+      astralStep={data.astralJourney.step}
+      checkpoint={data.astralJourney.checkpoint}
+      houseRoom={data.houseJourney.room}
+      houseCompleted={data.houseJourney.completed}
+      progressionScenes={data.progressionScenes}
+      progressionRoutes={data.progressionRoutes}
+      onJump={devJumpTo}
+      refresh={refresh}
+      setNotice={setNotice}
+    />
     </>
   ) : null;
 

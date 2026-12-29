@@ -673,7 +673,7 @@ export function ProgressionPanel(props: ProgressionPanelProps) {
         ...payload, beats: payload.beats, updatedAt: new Date().toISOString(),
       };
       setDraft({ ...d, status });
-      props.setNotice(`Progression ${d.kind} saved (${status}): ${d.title}`);
+      props.setNotice(`Navigation ${d.kind} saved (${status}): ${d.title}`);
       return saved;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed.");
@@ -710,7 +710,7 @@ export function ProgressionPanel(props: ProgressionPanelProps) {
     <div className="space-y-3" aria-label="Generate scenes between destinations">
       <p className="text-xs text-pink-200/80">
         Select two Destinations and generate draft Connector Scenes (or a Crossroad)
-        on the Route between them. Drafts insert into the Progression graph in route
+        on the Route between them. Drafts insert into the Navigation graph in route
         order; preview them as playable procedural screens, refine, then mark ready
         or accept — accepted Scenes are travelled by Riss between those Destinations.
       </p>
@@ -779,8 +779,9 @@ export function ProgressionPanel(props: ProgressionPanelProps) {
         <p className="text-xs text-pink-200/80">
           Hierarchy: <span className="font-bold text-pink-100">Area → Stage → Destination → Scene → Beat</span>,
           with Routes, Connector Scenes and Crossroads between Destinations.
-          The sidebar lists every Destination grouped by Area → Stage, plus Connector
-          Scenes and Crossroads in route order. Tap a Destination to inspect it;
+          Journey lists every Destination in order and Tree groups them by
+          Area → Stage, plus Connector Scenes and Crossroads in route order.
+          Tap a Destination to inspect it;
           use its A/B buttons (or the pickers below) to generate Scenes between two
           Destinations; select any Scene to refine it.
         </p>
@@ -1037,7 +1038,7 @@ export function ProgressionPanel(props: ProgressionPanelProps) {
         </button>
         {isGenerated && (
           <button type="button" className={btn} disabled={busy} onClick={() => void save("accepted")}>
-            Accept into Progression
+            Accept into Navigation
           </button>
         )}
         <button type="button" className={btn} disabled={busy} onClick={() => void duplicate()}>

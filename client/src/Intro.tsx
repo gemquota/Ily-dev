@@ -23,7 +23,11 @@ import {
   type ApproachTelemetry,
 } from "./approachTarget";
 import {
-  PARTICLE_CAP, flashProbability, passiveEmissionCount, tapBurstModel,
+  PARTICLE_CAP, PASSIVE_SPARKLE_MOTION, advanceSparkleSustain,
+  emptySparkleSustain, flashProbability, passiveEmissionCount,
+  ringHoleAt, sampleVisualSpawn, sparkleSustainMultipliers, tapBurstModel,
+  tapsPerSecond, type SparkleSustainMultipliers,
+  type SparkleSustainState,
 } from "./approachParticles";
 
 /**
@@ -530,13 +534,42 @@ export function Intro({
   } | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const suppressToolClick = useRef(false);
-  const sparkles = useRef<{
+  type SparkleParticle = {
     x: number; y: number; vx: number; vy: number;
     age: number; life: number; hue: number; size: number;
     phase: number; glintAt: number; wander?: number;
+    /** Trend-to-straight-up rate (1/s) and terminal rise speed. */
+    align: number; rise: number;
+    /** Star rotation and its direction (±1); speed is sustain-driven. */
+    rotation: number; spinDir: number;
+    alphaScale: number;
+  };
+  // Passive sparkles sit behind the room; tap-ejected sparkles and
+  // ripples draw in front of it. Both spawn on a ~30px ring above
+  // the dot — passive in the top-centred 90° arc, tap ejections
+  // across the top 180° — and trend to floating directly upwards.
+  const sparkles = useRef<SparkleParticle[]>([]);
+  const tapSparkles = useRef<SparkleParticle[]>([]);
+  // Tap-rate sustain: trailing-3s rate drives ejection count;
+  // holding ≥90% of the 3s baseline grows sparkles (3–15s) then
+  // steps brightness/spin every 15s up to 1 minute.
+  const approachTapTimes = useRef<number[]>([]);
+  const sparkleSustain = useRef<SparkleSustainState>(emptySparkleSustain());
+  const sparkleMultipliers = useRef<SparkleSustainMultipliers>(
+    sparkleSustainMultipliers(0),
+  );
+  const ripples = useRef<{
+    /** Origin: the tap location (centre only for keyboard taps). */
+    x: number; y: number;
+    /** Target centre the invisible award rings are centred on. */
+    cx: number; cy: number;
+    at: number; duration: number;
+    startRadius: number; maxRadius: number; alpha: number;
+    hue: number; index: number;
   }[]>([]);
   // Physical approach taps this attempt: drives flash-chance decay
-  // p_n = 0.5^(n-1). Reset on death/fresh mount, never on substage.
+  // 100% → 50% → 25% → 12.5% → 0. Reset on death/fresh mount,
+  // never on substage.
   const approachTapCount = useRef(0);
   const tapFlash = useRef<{ at: number; x: number; y: number } | null>(null);
 
@@ -638,8 +671,18 @@ export function Intro({
     try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
   };
 
-  const emitSparkles = (count: number, energy = 1) => {
+  /**
+   * Passive sparkles for one heartbeat: virtually none at first
+   * (expected ~0.04/beat at progress 0, rising with approach),
+   * only in the top-centred 90° arc above the dot, starting on
+   * the ~30px ring and trending quickly to straight up.
+   */
+  const emitSparkles = (progress: number) => {
     if (reducedRef.current) return;
+    const count = Math.round(
+      passiveEmissionCount(progress) * devRef.current.glimmerRate,
+    );
+    if (count <= 0) return;
     const W = window.innerWidth;
     const H = window.innerHeight;
     const s = st.current;
@@ -654,22 +697,28 @@ export function Intro({
     });
     const cx = centre.x;
     const cy = s.phase === "ily" ? H * 0.56 : centre.y;
-    const r = Math.max(centre.r, heartRadius(0.01, W, H));
-    for (let i = 0; i < Math.round(count * devRef.current.glimmerRate); i++) {
-      const angle = Math.random() * Math.PI * 2;
-      const speed = (16 + Math.random() * 54) * energy;
+    for (let i = 0; i < count; i++) {
+      const spawn = sampleVisualSpawn({ ...PASSIVE_SPARKLE_MOTION });
       sparkles.current.push({
-        x: cx + Math.cos(angle) * (r * (0.9 + Math.random() * 0.8) + 4),
-        y: cy + Math.sin(angle) * (r * (0.9 + Math.random() * 0.8) + 4),
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 6,
+        x: cx + spawn.offsetX,
+        y: cy + spawn.offsetY,
+        vx: spawn.vx,
+        vy: spawn.vy,
         age: 0,
-        life: (0.8 + Math.random() * 1.7) * devRef.current.glimmerLifetime,
-        hue: Math.random() * 360,
+        life: (PASSIVE_SPARKLE_MOTION.lifeMinSec +
+          Math.random() * (PASSIVE_SPARKLE_MOTION.lifeMaxSec - PASSIVE_SPARKLE_MOTION.lifeMinSec)) *
+          devRef.current.glimmerLifetime,
+        hue: spawn.hue,
         size: (0.6 + Math.random() * 1.0) *
           (Math.random() < 0.08 ? 2.1 : 1) * devRef.current.glimmerSize,
         phase: Math.random() * Math.PI * 2,
         glintAt: 0.25 + Math.random() * 0.55,
+        wander: 0.35,
+        align: spawn.alignRatePerSec,
+        rise: spawn.riseSpeedPxPerSec,
+        rotation: Math.random() * Math.PI,
+        spinDir: Math.random() < 0.5 ? -1 : 1,
+        alphaScale: 0.55,
       });
     }
     if (sparkles.current.length > PARTICLE_CAP) {
@@ -770,41 +819,96 @@ export function Intro({
     s.pTarget = s.step / s.requiredSteps;
     setStep(s.step);
     // Particles + flash: every physical/keyboard tap counts once for
-    // flash decay, even outside the border (minimal edge burst only).
+    // flash decay (100/50/25/12.5/0%), even outside the border
+    // (minimal edge burst only).
     approachTapCount.current += 1;
     const tapNumber = approachTapCount.current;
     const flashP = flashProbability(tapNumber);
     const flashed = Math.random() < flashP;
     if (flashed) tapFlash.current = { at: now, x: centre.x, y: centre.y };
+    // Tap rate over the trailing 3s drives how many sparkles this
+    // tap ejects; holding ≥90% of the 3s baseline sustains growth.
+    approachTapTimes.current.push(now);
+    while (
+      approachTapTimes.current.length > 0 &&
+      approachTapTimes.current[0]! <= now - 3
+    ) {
+      approachTapTimes.current.shift();
+    }
+    const tps = tapsPerSecond(approachTapTimes.current, now);
+    sparkleSustain.current = advanceSparkleSustain(
+      sparkleSustain.current, now, tps, true,
+    );
+    sparkleMultipliers.current = sparkleSustainMultipliers(
+      sparkleSustain.current.sustainSec,
+    );
     const burst = tapBurstModel({
       dx: point ? point.x - centre.x : null,
       dy: point ? point.y - centre.y : null,
       viewportWidth: W,
       outerDiameterPercent: devRef.current.outerDiameterPercent,
+      award,
+      tapsPerSecond: tps,
+      viewportHeight: H,
     });
     if (!reducedRef.current) {
-      const exitR = Math.max(centre.r, 6);
+      // Tap ejection: flies out across the top 180° from the ~30px
+      // ring, trending to straight up slowly so the wide fan
+      // spreads further. Centre taps eject the most.
       for (let i = 0; i < Math.round(burst.count * devRef.current.glimmerRate); i++) {
-        const ang = burst.directionRad +
-          (Math.random() * 2 - 1) * (burst.coneHalfDeg * Math.PI / 180);
-        const speed = burst.velocityPxPerSec * (0.65 + Math.random() * 0.7);
-        sparkles.current.push({
-          x: centre.x + Math.cos(ang) * exitR * 0.55,
-          y: centre.y + Math.sin(ang) * exitR * 0.55,
-          vx: Math.cos(ang) * speed,
-          vy: Math.sin(ang) * speed - 4,
+        const spawn = sampleVisualSpawn({
+          arcHalfAngleRad: burst.arcHalfAngleRad,
+          outwardVelocityPxPerSec: burst.outwardVelocityPxPerSec,
+          upwardBiasPxPerSec: burst.upwardBiasPxPerSec,
+          alignRatePerSec: burst.alignRatePerSec,
+          riseSpeedPxPerSec: burst.riseSpeedPxPerSec,
+        });
+        tapSparkles.current.push({
+          x: centre.x + spawn.offsetX,
+          y: centre.y + spawn.offsetY,
+          vx: spawn.vx,
+          vy: spawn.vy,
           age: 0,
-          life: (0.7 + Math.random() * 1.3) * devRef.current.glimmerLifetime,
-          hue: Math.random() * 360,
-          size: (0.6 + Math.random() * 1.0) *
+          life: (burst.lifeMinSec +
+            Math.random() * (burst.lifeMaxSec - burst.lifeMinSec)) *
+            devRef.current.glimmerLifetime,
+          hue: spawn.hue,
+          size: (0.85 + Math.random() * 1.25) *
             (Math.random() < 0.08 ? 2.1 : 1) * devRef.current.glimmerSize,
           phase: Math.random() * Math.PI * 2,
           glintAt: 0.2 + Math.random() * 0.6,
           wander: burst.meander,
+          align: spawn.alignRatePerSec,
+          rise: spawn.riseSpeedPxPerSec,
+          rotation: Math.random() * Math.PI,
+          spinDir: Math.random() < 0.5 ? -1 : 1,
+          alphaScale: 1.3,
         });
       }
-      if (sparkles.current.length > PARTICLE_CAP) {
-        sparkles.current.splice(0, sparkles.current.length - PARTICLE_CAP);
+      if (tapSparkles.current.length > PARTICLE_CAP) {
+        tapSparkles.current.splice(0, tapSparkles.current.length - PARTICLE_CAP);
+      }
+      // Ripples originate at the tap location (not the target
+      // zones) and expand at most ¼ phone height, interacting
+      // with the invisible award rings where the wavefront
+      // crosses them. Count/brightness scale with award.
+      for (let i = 0; i < burst.rippleCount; i++) {
+        ripples.current.push({
+          x: point ? point.x : centre.x,
+          y: point ? point.y : centre.y,
+          cx: centre.x,
+          cy: centre.y,
+          at: now + i * 0.09,
+          duration: burst.rippleDurationSec,
+          startRadius: burst.rippleStartRadiusPx,
+          maxRadius: burst.rippleMaxRadiusPx,
+          alpha: burst.rippleAlpha * (1 - i * 0.22),
+          hue: 322 + i * 26,
+          index: i,
+        });
+      }
+      if (ripples.current.length > 24) {
+        ripples.current.splice(0, ripples.current.length - 24);
       }
     }
     if (award > 0) {
@@ -832,10 +936,19 @@ export function Intro({
       particleFlash: flashed,
       particleR: burst.r,
       particleCount: burst.count,
-      particleConeHalfDeg: burst.coneHalfDeg,
-      particleVelocity: burst.velocityPxPerSec,
-      particleDirectionDeg: burst.directionRad * 180 / Math.PI,
+      particleSpawnRadiusMinPx: burst.spawnRadiusMinPx,
+      particleSpawnRadiusMaxPx: burst.spawnRadiusMaxPx,
+      particleUpwardVelocity: burst.riseSpeedPxPerSec,
+      particleRippleCount: burst.rippleCount,
+      particleVelocity: burst.outwardVelocityPxPerSec,
       particleOutside: burst.outside,
+      particleTapsPerSecond: tps,
+      particleSustainSec: sparkleSustain.current.sustainSec,
+      particleBaselineTps: sparkleSustain.current.baselineTps,
+      particleSizeScale: sparkleMultipliers.current.sizeScale,
+      particleBrightnessScale: sparkleMultipliers.current.brightnessScale,
+      particleSpinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
+      particleSustainTier: sparkleMultipliers.current.tier,
     });
     // Exact opening narration, one sparse line at a time. Fractional
     // progress cues when it crosses a threshold; if one award crosses
@@ -1415,7 +1528,8 @@ export function Intro({
             );
           }
         }
-        if (s.phase === "approach") emitSparkles(passiveEmissionCount(), 0.8); // passive: 3.75/beat avg, 25% below old 5
+        // Passive: virtually none at first, rising with progress.
+        if (s.phase === "approach") emitSparkles(s.p);
         if ((s.phase === "approach" && s.p > 0.86) || (s.phase === "surgery" && !heartOpen)) {
           vibrate(rapid ? 10 : 5);
         }
@@ -1469,7 +1583,11 @@ export function Intro({
         s.pTarget = 0;
         approachTouched.current = false;
         approachTapCount.current = 0;
+        approachTapTimes.current = [];
+        sparkleSustain.current = emptySparkleSustain();
+        sparkleMultipliers.current = sparkleSustainMultipliers(0);
         tapFlash.current = null;
+        ripples.current = [];
         setDeaths(s.deaths);
         setRequiredSteps(s.requiredSteps);
         setStep(0);
@@ -1577,9 +1695,27 @@ export function Intro({
       ctx.fillRect(0, 0, W, H);
 
       if (s.phase === "approach") {
-        drawSparkles(ctx, sparkles.current, dt, t, devRef.current.glimmerBrightness);
+        // Sustain clock runs between taps too: growth/tiers/breaks
+        // are time-based, not tap-count based.
+        sparkleSustain.current = advanceSparkleSustain(
+          sparkleSustain.current, now,
+          tapsPerSecond(approachTapTimes.current, now), false,
+        );
+        sparkleMultipliers.current = sparkleSustainMultipliers(
+          sparkleSustain.current.sustainSec,
+        );
+        const sparkleOpts = {
+          brightness: devRef.current.glimmerBrightness *
+            sparkleMultipliers.current.brightnessScale,
+          sizeScale: sparkleMultipliers.current.sizeScale,
+          spinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
+        };
+        drawSparkles(ctx, sparkles.current, dt, t, sparkleOpts);
         drawRoom(ctx, W, H, t, p, pulse, s.pointerX, s.pointerY, 0, devRef.current, s.p * s.requiredSteps, reduced);
-        // Tap flash: bright on tap 1, chance halves every tap after.
+        // Tap ripples + ejected sparkles in front of the room.
+        drawRipples(ctx, ripples.current, now, W);
+        drawSparkles(ctx, tapSparkles.current, dt, t, sparkleOpts);
+        // Tap flash: 100/50/25/12.5/0% by tap number, then never.
         const flash = tapFlash.current;
         if (flash) {
           const age = now - flash.at;
@@ -1603,8 +1739,16 @@ export function Intro({
         // glimmers finish, no new ones are released.
         const cameraDur = reduced ? 0.9 : 1.8;
         const q = smooth(0, cameraDur, phaseT);
-        drawSparkles(ctx, sparkles.current, dt, t, devRef.current.glimmerBrightness);
+        const ilySparkleOpts = {
+          brightness: devRef.current.glimmerBrightness *
+            sparkleMultipliers.current.brightnessScale,
+          sizeScale: sparkleMultipliers.current.sizeScale,
+          spinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
+        };
+        drawSparkles(ctx, sparkles.current, dt, t, ilySparkleOpts);
         drawRoom(ctx, W, H, t, 1, pulse, s.pointerX * (1 - q), s.pointerY * (1 - q), q, devRef.current);
+        drawRipples(ctx, ripples.current, now, W);
+        drawSparkles(ctx, tapSparkles.current, dt, t, ilySparkleOpts);
         if (phaseT > cameraDur) drawIly(ctx, W, H, phaseT - cameraDur, pulse, reduced);
       } else if (s.phase === "explode") {
         drawExplosion(ctx, W, H, t, clamp01(phaseT / (reduced
@@ -2495,11 +2639,150 @@ type Sparkle = {
   x: number; y: number; vx: number; vy: number;
   age: number; life: number; hue: number; size: number;
   phase: number; glintAt: number; wander?: number;
+  align: number; rise: number;
+  rotation: number; spinDir: number;
+  alphaScale: number;
 };
 
-function drawSparkles(
-  ctx: CanvasRenderingContext2D, particles: Sparkle[], dt: number, t: number, brightness = 1,
+type Ripple = {
+  x: number; y: number; cx: number; cy: number;
+  at: number; duration: number;
+  startRadius: number; maxRadius: number; alpha: number;
+  hue: number; index: number;
+};
+
+/**
+ * Tap ripples originate at the tap location and expand to at most
+ * ¼ phone height — a tap farther than that from the target never
+ * reaches it. Where the wavefront crosses an invisible award
+ * ring, solid ring shimmers and dims the ripple segment; holes
+ * (every 5% of circumference, middle 40% of each segment open)
+ * let it pass with a rainbow glint. A centre tap's concentric
+ * wavefront reveals each ring as solid arcs separated by holes.
+ */
+function drawRipples(
+  ctx: CanvasRenderingContext2D, ripples: Ripple[], now: number, viewportWidth: number,
 ) {
+  const ringRadii = APPROACH_TARGET_RINGS.map(
+    (ring) => approachTargetDiameterPx(ring.diameterPercent, viewportWidth) / 2,
+  );
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const ripple = ripples[i]!;
+    const age = now - ripple.at;
+    if (age < 0) continue;
+    if (age >= ripple.duration) {
+      ripples.splice(i, 1);
+      continue;
+    }
+    const u = age / ripple.duration;
+    // Constant-speed wavefront out to the localised max reach.
+    const radius = lerp(ripple.startRadius, ripple.maxRadius, u);
+    const fadeIn = Math.min(1, u / 0.08);
+    const alpha = ripple.alpha * fadeIn * Math.pow(1 - u, 1.35);
+    if (alpha <= 0.004) continue;
+    const distToCentre = Math.hypot(ripple.cx - ripple.x, ripple.cy - ripple.y);
+    ctx.save();
+    ctx.lineCap = "round";
+    // Segmented wavefront: segments crossing solid ring dim,
+    // segments passing through a hole glint brighter.
+    const segments = 72;
+    for (let seg = 0; seg < segments; seg++) {
+      const a0 = (seg / segments) * Math.PI * 2;
+      const a1 = ((seg + 1) / segments) * Math.PI * 2;
+      const mid = (a0 + a1) / 2;
+      const px = ripple.x + Math.cos(mid) * radius;
+      const py = ripple.y + Math.sin(mid) * radius;
+      let segAlpha = alpha;
+      let segHue = ripple.hue;
+      for (let ring = 0; ring < ringRadii.length; ring++) {
+        const ringR = ringRadii[ring]!;
+        const dCentre = Math.hypot(px - ripple.cx, py - ripple.cy);
+        if (Math.abs(dCentre - ringR) < 5) {
+          const angleAtCentre = Math.atan2(py - ripple.cy, px - ripple.cx);
+          if (ringHoleAt(angleAtCentre, ring)) {
+            segAlpha = Math.min(0.95, alpha * 2.1);
+            segHue = ((angleAtCentre + Math.PI) / (Math.PI * 2)) * 300;
+          } else {
+            segAlpha = alpha * 0.22;
+          }
+        }
+      }
+      if (segAlpha <= 0.004) continue;
+      ctx.strokeStyle = `hsla(${segHue}, 95%, 74%, ${segAlpha})`;
+      ctx.lineWidth = 2.2 * (1 - u) + 0.7;
+      ctx.shadowColor = `hsla(${segHue}, 95%, 65%, ${segAlpha * 0.9})`;
+      ctx.shadowBlur = 10 * (1 - u);
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, a0, a1 + 0.01);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    // Ring interaction glints at the wavefront/ring intersections.
+    ringRadii.forEach((ringR, ring) => {
+      if (distToCentre < 2) {
+        // Concentric: the whole ring is crossed at once — solid
+        // arcs shimmer, holes stay dark.
+        if (Math.abs(radius - ringR) > 7) return;
+        const proximity = 1 - Math.abs(radius - ringR) / 7;
+        for (let seg = 0; seg < 72; seg++) {
+          const mid = ((seg + 0.5) / 72) * Math.PI * 2;
+          if (ringHoleAt(mid, ring)) continue;
+          ctx.strokeStyle = `hsla(${ripple.hue}, 95%, 80%, ${alpha * 1.5 * proximity})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(ripple.cx, ripple.cy, ringR, (seg / 72) * Math.PI * 2, ((seg + 1) / 72) * Math.PI * 2 + 0.01);
+          ctx.stroke();
+        }
+        return;
+      }
+      if (radius < Math.abs(distToCentre - ringR) || radius > distToCentre + ringR) return;
+      const a = (radius * radius - ringR * ringR + distToCentre * distToCentre) /
+        (2 * distToCentre);
+      const hSq = radius * radius - a * a;
+      if (hSq < 0) return;
+      const h = Math.sqrt(hSq);
+      const ux = (ripple.cx - ripple.x) / distToCentre;
+      const uy = (ripple.cy - ripple.y) / distToCentre;
+      const baseX = ripple.x + a * ux;
+      const baseY = ripple.y + a * uy;
+      for (const sign of [1, -1] as const) {
+        const ix = baseX - sign * h * uy;
+        const iy = baseY + sign * h * ux;
+        const angleAtCentre = Math.atan2(iy - ripple.cy, ix - ripple.cx);
+        if (ringHoleAt(angleAtCentre, ring)) {
+          // Passes through the hole: rainbow glint dot.
+          const hue = ((angleAtCentre + Math.PI) / (Math.PI * 2)) * 300;
+          ctx.fillStyle = `hsla(${hue}, 95%, 78%, ${Math.min(0.95, alpha * 2.4)})`;
+          ctx.shadowColor = `hsla(${hue}, 95%, 70%, ${alpha * 1.6})`;
+          ctx.shadowBlur = 9;
+          ctx.beginPath();
+          ctx.arc(ix, iy, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        } else {
+          // Blocked by solid ring: the ring segment shimmers.
+          ctx.strokeStyle = `hsla(${ripple.hue}, 95%, 82%, ${Math.min(0.9, alpha * 1.8)})`;
+          ctx.lineWidth = 1.8;
+          ctx.shadowColor = `hsla(${ripple.hue}, 95%, 68%, ${alpha})`;
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(ripple.cx, ripple.cy, ringR, angleAtCentre - 0.09, angleAtCentre + 0.09);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+        }
+      }
+    });
+    ctx.restore();
+  }
+}
+
+function drawSparkles(
+  ctx: CanvasRenderingContext2D, particles: Sparkle[], dt: number, t: number,
+  opts: { brightness?: number; sizeScale?: number; spinRadPerSec?: number } = {},
+) {
+  const brightness = opts.brightness ?? 1;
+  const sizeScale = opts.sizeScale ?? 1;
+  const spin = opts.spinRadPerSec ?? 0.6;
   for (let i = particles.length - 1; i >= 0; i--) {
     const particle = particles[i]!;
     particle.age += dt;
@@ -2507,35 +2790,112 @@ function drawSparkles(
       particles.splice(i, 1);
       continue;
     }
-    // Gentle sine/Brownian meander as they travel away and off-page.
+    // Trend to floating directly upwards: horizontal velocity
+    // decays and vertical velocity eases to the rise speed, at
+    // the particle's align rate (fast passive, slow tap ejection,
+    // so the wide tap fan spreads further before turning up).
     const wander = particle.wander ?? 1;
-    particle.vx += (Math.sin(t * 2.7 + particle.phase) * 14 + (Math.random() - 0.5) * 18) * wander * dt;
-    particle.vy += (Math.cos(t * 2.2 + particle.phase * 1.7) * 12 + (Math.random() - 0.5) * 18) * wander * dt;
+    particle.vx += Math.sin(t * 2.7 + particle.phase) * 10 * wander * dt;
+    particle.vy += Math.cos(t * 2.2 + particle.phase * 1.7) * 6 * wander * dt;
+    const alignFactor = 1 - Math.exp(-particle.align * dt);
+    particle.vx *= Math.exp(-particle.align * dt);
+    particle.vy += (-particle.rise - particle.vy) * alignFactor;
     particle.x += particle.vx * dt;
     particle.y += particle.vy * dt;
+    particle.rotation += spin * particle.spinDir * dt;
     const lifeT = particle.age / particle.life;
     const fade = Math.sin(Math.min(1, lifeT) * Math.PI);
     const glint = Math.max(0, 1 - Math.abs(lifeT - particle.glintAt) / 0.055);
-    const alpha = ((0.06 + 0.15 * fade) + glint * glint * 0.38) * brightness;
-    const size = particle.size * (1 + glint * 0.55);
-    ctx.fillStyle = `hsla(${particle.hue}, 90%, ${62 + glint * 24}%, ${alpha})`;
+    const alpha = Math.min(
+      0.95,
+      ((0.16 + 0.4 * fade) + glint * glint * 0.5) * brightness * particle.alphaScale,
+    );
+    const size = particle.size * sizeScale * (1 + glint * 0.55);
+    ctx.fillStyle = `hsla(${particle.hue}, 92%, ${62 + glint * 24}%, ${alpha})`;
     ctx.shadowColor = `hsla(${particle.hue}, 95%, 70%, ${glint * 0.8})`;
     ctx.shadowBlur = glint * 3;
     ctx.beginPath();
     ctx.arc(particle.x, particle.y, size, 0, Math.PI * 2);
     ctx.fill();
-    if (glint > 0.45) {
-      ctx.strokeStyle = `hsla(${particle.hue}, 95%, 82%, ${(glint - 0.45) * 0.9})`;
-      ctx.lineWidth = 0.8;
+    // Rotating four-point star; sustain tiers raise its spin (and
+    // grown sparkles show the star even between glints).
+    const starStrength = Math.max(glint, sizeScale > 1.35 ? 0.42 * fade : 0);
+    if (starStrength > 0.3) {
+      const arm = size * 2.3;
+      const cos = Math.cos(particle.rotation);
+      const sin = Math.sin(particle.rotation);
+      ctx.strokeStyle = `hsla(${particle.hue}, 95%, 84%, ${Math.min(0.95, (starStrength - 0.3) * 1.3 * brightness * particle.alphaScale)})`;
+      ctx.lineWidth = Math.max(0.7, size * 0.32);
       ctx.beginPath();
-      ctx.moveTo(particle.x - size * 2, particle.y);
-      ctx.lineTo(particle.x + size * 2, particle.y);
-      ctx.moveTo(particle.x, particle.y - size * 2);
-      ctx.lineTo(particle.x, particle.y + size * 2);
+      ctx.moveTo(particle.x - cos * arm, particle.y - sin * arm);
+      ctx.lineTo(particle.x + cos * arm, particle.y + sin * arm);
+      ctx.moveTo(particle.x + sin * arm, particle.y - cos * arm);
+      ctx.lineTo(particle.x - sin * arm, particle.y + cos * arm);
       ctx.stroke();
     }
     ctx.shadowBlur = 0;
   }
+}
+
+/**
+ * Room perspective: bigger and more distant, with deliberately
+ * lowered orthogonality. The back wall is smaller than the old
+ * 30%/30% rectangle (24% width / 23.5% height half-extents, so it
+ * sits farther away) while the near opening overflows the frame
+ * asymmetrically and intermediate depth frames stretch the walls,
+ * so the volume reads larger. Neither quad is a rectangle: corner
+ * factors skew top/bottom/left/right extents differently (no
+ * right angles, opposite sides unequal — a mild forced-perspective
+ * / Ames flavour ahead of the Kafka house). Skew fades out as the
+ * camera tilts top-down for ILY, where the podium circle is exact.
+ * The heart/target centre is untouched by all of this.
+ */
+export const ROOM_PERSPECTIVE = {
+  backHalfWidthFraction: 0.24,
+  backHalfHeightFraction: 0.235,
+  /** Old orthogonal back-wall half-extent, for Dev comparison. */
+  previousBackFraction: 0.3,
+} as const;
+
+export type RoomQuad = [number, number][];
+
+const ROOM_BACK_SKEW: [number, number][] = [
+  [-1.08, -0.92], [0.88, -1.1], [1.02, 0.86], [-0.9, 1.08],
+];
+const ROOM_NEAR_SKEW: [number, number][] = [
+  [-0.24, -0.16], [1.18, -0.22], [1.26, 1.14], [-0.16, 1.22],
+];
+const ROOM_NEAR_ORTHOGONAL: [number, number][] = [
+  [-0.08, -0.04], [1.08, -0.04], [1.08, 1.04], [-0.08, 1.04],
+];
+
+export function roomBackCorners(args: {
+  cx: number; cy: number; backHW: number; backHH: number; tilt: number;
+}): RoomQuad {
+  const skew = 1 - clamp01(args.tilt);
+  const orthogonal: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  return ROOM_BACK_SKEW.map(([fx, fy], i) => {
+    const [ox, oy] = orthogonal[i]!;
+    return [
+      args.cx + lerp(ox, fx, skew) * args.backHW,
+      args.cy + lerp(oy, fy, skew) * args.backHH,
+    ] as [number, number];
+  });
+}
+
+export function roomNearCorners(W: number, H: number, tilt: number): RoomQuad {
+  const skew = 1 - clamp01(tilt);
+  return ROOM_NEAR_SKEW.map(([fx, fy], i) => {
+    const [ox, oy] = ROOM_NEAR_ORTHOGONAL[i]!;
+    return [lerp(ox, fx, skew) * W, lerp(oy, fy, skew) * H] as [number, number];
+  });
+}
+
+function interpolateQuad(a: RoomQuad, b: RoomQuad, u: number): RoomQuad {
+  return a.map(([x, y], i) => {
+    const [bx, by] = b[i]!;
+    return [lerp(x, bx, u), lerp(y, by, u)] as [number, number];
+  });
 }
 
 function drawRoom(
@@ -2566,8 +2926,12 @@ function drawRoom(
   const cy = targetCentre?.cy ??
     lerp(H * 0.46, H * 0.56, tilt) + pointerY * 10 * visual + gait.y;
   const roomScale = Math.pow(orbDistanceFactor(p), 0.7);
-  const backHW = lerp(1, W * 0.3 * dev.roomDepth, ease) / roomScale;
-  const backHH = (lerp(1, H * 0.3 * dev.roomDepth, ease) / roomScale) * (1 - tilt * 0.72);
+  // Bigger, more distant room: smaller back wall, longer walls.
+  const backHW =
+    lerp(1, W * ROOM_PERSPECTIVE.backHalfWidthFraction * dev.roomDepth, ease) / roomScale;
+  const backHH =
+    (lerp(1, H * ROOM_PERSPECTIVE.backHalfHeightFraction * dev.roomDepth, ease) / roomScale) *
+    (1 - tilt * 0.72);
   const lineA = smooth(0.16, 0.94, p); // much slower room fade
   const planeA = smooth(0.26, 0.98, p);
   // Podium rises clicks 200–250 under the 42-click upright dwell
@@ -2576,12 +2940,11 @@ function drawRoom(
   const lay = layDownProgress(p) * (1 - tilt);
   const r = targetCentre?.r ?? heartRadius(p, W, H) * dev.heartScale;
 
-  const corners: [number, number][] = [[-30, -30], [W + 30, -30], [W + 30, H + 30], [-30, H + 30]];
+  // Near opening overflows the frame asymmetrically; back wall is
+  // a skewed quad, not a rectangle (lowered orthogonality).
+  const corners = roomNearCorners(W, H, tilt);
   const roomCy = cy - H * 0.07 * lay;
-  const back: [number, number][] = [
-    [cx - backHW, roomCy - backHH], [cx + backHW, roomCy - backHH],
-    [cx + backHW, roomCy + backHH], [cx - backHW, roomCy + backHH],
-  ];
+  const back = roomBackCorners({ cx, cy: roomCy, backHW, backHH, tilt });
   const plane = (pts: [number, number][], fill: string) => {
     ctx.beginPath();
     pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
@@ -2599,31 +2962,65 @@ function drawRoom(
 
   if (lineA > 0) {
     ctx.lineWidth = 1;
+    const strokeQuad = (quad: RoomQuad, style: string, width = 1) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      quad.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.closePath();
+      ctx.stroke();
+    };
     corners.forEach(([x, y], i) => {
       const [bx, by] = back[i]!;
       ctx.strokeStyle = `rgba(255,214,232,${0.5 * lineA})`;
+      ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx, by); ctx.stroke();
     });
+    // Intermediate depth frames: perspective-spaced quads between
+    // the near opening and the distant back wall, skew easing with
+    // depth — the long walls that make the room read bigger.
+    for (const depth of [0.34, 0.58, 0.8]) {
+      const u = Math.pow(depth, 0.72);
+      strokeQuad(
+        interpolateQuad(corners, back, u),
+        `rgba(255,182,224,${(0.1 + depth * 0.16) * lineA})`,
+      );
+    }
+    // Floor/ceiling ribs converge along the skewed back edges,
+    // spread wider at the near end than the old orthogonal room.
+    const edgePoint = (a: [number, number], b: [number, number], u: number) =>
+      [lerp(a[0], b[0], u), lerp(a[1], b[1], u)] as [number, number];
     for (let i = -4; i <= 4; i++) {
+      const u = (i + 4) / 8;
+      const floorEnd = edgePoint(back[3]!, back[2]!, u);
+      const ceilEnd = edgePoint(back[0]!, back[1]!, u);
       ctx.strokeStyle = `rgba(255,182,224,${0.16 * lineA})`;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(cx + i * W * 0.17, H + 10);
-      ctx.lineTo(cx + (i / 4) * backHW, roomCy + backHH);
+      ctx.moveTo(cx + i * W * 0.23, H + 10 + Math.abs(i) * 6);
+      ctx.lineTo(floorEnd[0], floorEnd[1]);
       ctx.stroke();
       ctx.strokeStyle = `rgba(255,255,255,${0.08 * lineA})`;
       ctx.beginPath();
-      ctx.moveTo(cx + i * W * 0.17, -10);
-      ctx.lineTo(cx + (i / 4) * backHW, roomCy - backHH);
+      ctx.moveTo(cx + i * W * 0.23, -10 - Math.abs(i) * 6);
+      ctx.lineTo(ceilEnd[0], ceilEnd[1]);
       ctx.stroke();
     }
-    ctx.strokeStyle = `rgba(255,143,171,${0.65 * lineA})`;
-    ctx.strokeRect(cx - backHW, roomCy - backHH, backHW * 2, backHH * 2);
+    strokeQuad(back, `rgba(255,143,171,${0.65 * lineA})`, 1.2);
+    // Inner back-wall frames inset toward the centroid, keeping
+    // the skew instead of snapping back to rectangles.
+    const centroid: [number, number] = [
+      back.reduce((sum, [x]) => sum + x, 0) / 4,
+      back.reduce((sum, [, y]) => sum + y, 0) / 4,
+    ];
     for (let i = 1; i <= 2; i++) {
-      ctx.strokeStyle = `rgba(255,255,255,${0.1 * lineA})`;
       const inset = i * 0.16;
-      ctx.strokeRect(
-        cx - backHW * (1 - inset), roomCy - backHH * (1 - inset),
-        backHW * 2 * (1 - inset), backHH * 2 * (1 - inset),
+      strokeQuad(
+        back.map(([x, y]) => [
+          lerp(x, centroid[0], inset),
+          lerp(y, centroid[1], inset),
+        ] as [number, number]),
+        `rgba(255,255,255,${0.1 * lineA})`,
       );
     }
   }

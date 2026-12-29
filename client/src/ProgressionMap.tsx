@@ -43,7 +43,7 @@ const STATUS_COLOUR: Record<string, string> = {
 };
 
 /**
- * Progression Map: pan/zoom graph of Areas (clusters) → Stages →
+ * Navigation graph: pan/zoom graph of Areas (clusters) → Stages →
  * Destinations → Scenes, with Routes as directed edges and Connector
  * Scenes / Crossroads / requested Puzzles on the Routes between
  * Destinations. Authoring toolbar: Select, Add Route, Add Connector,
@@ -412,8 +412,8 @@ export function ProgressionMap(props: ProgressionMapProps) {
   );
 
   return (
-    <div className="space-y-2" aria-label="Progression Map and authoring tool">
-      <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Progression authoring toolbar">
+    <div className="space-y-2" aria-label="Navigation graph and authoring tool">
+      <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="Navigation authoring toolbar">
         {modeBtn("select", "Select")}
         {modeBtn("route", "Add Route")}
         {modeBtn("connector", "Add Connector")}
@@ -452,7 +452,7 @@ export function ProgressionMap(props: ProgressionMapProps) {
         </p>
       )}
       <div className="relative overflow-hidden rounded-2xl border border-pink-300/25 bg-[#08030a]">
-        <svg ref={svgRef} role="application" aria-label="Progression map graph. Drag to pan, pinch or scroll to zoom, tap nodes and routes to select."
+        <svg ref={svgRef} role="application" aria-label="Navigation graph. Drag to pan, pinch or scroll to zoom, tap nodes and routes to select."
           className="block h-[46dvh] min-h-[220px] w-full touch-none select-none"
           onPointerDown={onSvgPointerDown} onPointerMove={onSvgPointerMove}
           onPointerUp={onSvgPointerUp} onPointerCancel={onSvgPointerUp}
@@ -892,8 +892,8 @@ export function ProgressionMap(props: ProgressionMapProps) {
         </div>
       )}
       <p className="text-[11px] text-pink-200/70">
-        Tree | Map stay in sync: selecting here selects in the sidebar tree and opens its
-        editor below. Drafts/requested never affect Riss; accepted Connector, Crossroad
+        Journey, Tree and Graph stay in sync: selecting here selects everywhere
+        and opens its editor below. Drafts/requested never affect Riss; accepted Connector, Crossroad
         and Puzzle Scenes play on their Route during travel.
       </p>
     </div>

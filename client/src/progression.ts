@@ -116,7 +116,7 @@ const beatScenes = (loc: LocationId, jump: string): ProgScene[] =>
 export const DESTINATIONS: ProgDestination[] = [
   {
     id: "red-dot", title: "The Red Dot", area: "The Dark Room", stage: "Opening Approach",
-    purpose: "A tiny flat red circle pulses in blackness, twice as far away as before (progress 0–38 of 280). The opening narration begins; premature-death restarts use Reset 1–20 sets, dropping exactly one line each reset, from 23 lines to 4 (four-line floor beyond Reset 20), as the triple-30 approach compresses.",
+    purpose: "A tiny flat red circle pulses in blackness, twice as far away as before (progress 0–38 of 280). The opening narration begins; premature-death restarts use Reset 1–20 sets, dropping exactly one line each reset, from 23 lines to 4 (four-line floor beyond Reset 20), as the triple-30 approach compresses. Dark-room feedback: tap flash chance 100/50/25/12.5/0%; rainbow sparkles virtually none at first (top-centred 90° arc, ~30px ring, trending straight up), tap ejection across the top 180° scaling with taps/sec over the trailing 3s, sustained ≥90% rate growing them 3–15s then brightness/spin tiers every 15s to 1m; ripples originate at the tap point, reach ≤¼ phone height, and interact with the invisible award rings (holes every 5% of circumference).",
     scenes: [sc("circle", "Tiny circle", "circle", "First contact in darkness; narration lines 1–3 land on fresh progress thresholds 1, 14 and 28.",
       ["progress 1 · it's dark.", "progress 14 · why?", "progress 28 · do you see?"], "tap approach",
       { openingText: "it's dark.", parameters: narrationParameters })],

@@ -103,10 +103,21 @@ export interface ApproachTelemetry {
   particleFlash?: boolean;
   particleR?: number | null;
   particleCount?: number;
-  particleConeHalfDeg?: number;
+  particleSpawnRadiusMinPx?: number;
+  particleSpawnRadiusMaxPx?: number;
+  particleUpwardVelocity?: number;
+  particleRippleCount?: number;
   particleVelocity?: number;
-  particleDirectionDeg?: number;
   particleOutside?: boolean;
+  /** Taps/sec over the trailing 3s at the last tap. */
+  particleTapsPerSecond?: number;
+  /** Seconds the tap rate has been continued (≥90% of baseline). */
+  particleSustainSec?: number;
+  particleBaselineTps?: number | null;
+  particleSizeScale?: number;
+  particleBrightnessScale?: number;
+  particleSpinRadPerSec?: number;
+  particleSustainTier?: number;
 }
 
 export function emptyApproachTelemetry(

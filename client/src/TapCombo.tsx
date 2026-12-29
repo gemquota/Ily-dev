@@ -256,6 +256,8 @@ export interface TapComboApi {
 
 interface EngineState {
   total: number;
+  /** Session press count, for Dev/aria diagnostics. */
+  presses: number;
   lastClickAt: number | null;
   graceUntil: number;
   virtualOffset: number;
@@ -266,9 +268,10 @@ interface EngineState {
 
 const PULSE_DURATION = 0.45;
 
-function createEngine(): { api: TapComboApi; state: EngineState; advanceTo: (now: number) => void; now: () => number } {
+export function createTapComboEngine(): { api: TapComboApi; state: EngineState; advanceTo: (now: number) => void; now: () => number } {
   const state: EngineState = {
     total: 0,
+    presses: 0,
     lastClickAt: null,
     graceUntil: 0,
     virtualOffset: 0,
@@ -293,6 +296,7 @@ function createEngine(): { api: TapComboApi; state: EngineState; advanceTo: (now
   const press = () => {
     const at = now();
     advanceTo(at);
+    state.presses += 1;
     state.total = Math.min(COMBO_TOTAL_CLICKS, state.total + 1);
     state.lastClickAt = at;
     state.graceUntil = at + COMBO_GRACE_SECONDS[comboFillFrontier(state.total)];
@@ -363,8 +367,8 @@ function createEngine(): { api: TapComboApi; state: EngineState; advanceTo: (now
  * orbs, star-map menu). Keyboard activation (click with detail 0) inside
  * gameplay counts too.
  */
-export function useTapCombo(): { api: TapComboApi; engine: ReturnType<typeof createEngine> } {
-  const [engine] = useState(createEngine);
+export function useTapCombo(): { api: TapComboApi; engine: ReturnType<typeof createTapComboEngine> } {
+  const [engine] = useState(createTapComboEngine);
 
   useEffect(() => {
     const isGameplay = (target: EventTarget | null): boolean => {
@@ -489,7 +493,7 @@ export function TapComboLine({
   engine,
   reducedMotion = false,
 }: {
-  engine: ReturnType<typeof createEngine>;
+  engine: ReturnType<typeof createTapComboEngine>;
   reducedMotion?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -600,11 +604,12 @@ export function TapComboLine({
       }
 
       const comboLabel =
-        `Tap combo ${Math.round(state.total)} of 160, ${comboFillFrontier(state.total)} segment, ${comboColourAt(state.total).name}`;
+        `Tap combo ${Math.round(state.total)} of 160, ${comboFillFrontier(state.total)} segment, ${comboColourAt(state.total).name}, ${state.presses} presses`;
       if (canvas.getAttribute("aria-label") !== comboLabel) {
         canvas.setAttribute("aria-label", comboLabel);
       }
       canvas.dataset.comboTotal = state.total.toFixed(2);
+      canvas.dataset.comboPresses = String(state.presses);
       canvas.dataset.comboBottom = percents.bottom.toFixed(1);
       canvas.dataset.comboSides = percents.sides.toFixed(1);
       canvas.dataset.comboTop = percents.top.toFixed(1);

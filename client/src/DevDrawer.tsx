@@ -9,9 +9,10 @@ import {
   ALL_FRAGMENT_IDS, BEATS, COUPONS, HEARTBEAT_PUZZLE_TAPS, LOCATIONS, MEMORIES, QUESTIONS,
 } from "./content";
 import {
-  BLOOD_HINTS, OPENING_TIMING, REVELATION_TIMING, approachTargetCentre, cameraGait,
-  explosionWavefrontRadius, layDownProgress, mapClientPointToScene,
-  orbDistanceFactor, podiumProgress, requiredForDeaths, type DevParams,
+  BLOOD_HINTS, OPENING_TIMING, REVELATION_TIMING, ROOM_PERSPECTIVE,
+  approachTargetCentre, cameraGait, explosionWavefrontRadius, layDownProgress,
+  mapClientPointToScene, orbDistanceFactor, podiumProgress, requiredForDeaths,
+  roomBackCorners, roomNearCorners, type DevParams,
 } from "./Intro";
 import {
   APPROACH_FOCUS_MODEL, APPROACH_TARGET_AWARDS, APPROACH_TARGET_RINGS,
@@ -21,13 +22,18 @@ import {
 import {
   COMBO_GRACE_SECONDS, COMBO_PULSE_WEIGHTS, advanceComboDecay,
   comboColourAt, comboDecayRatePp, comboPulseOffset, comboSegmentPercents,
+  createTapComboEngine,
   COMBO_PALETTE, type TapComboApi,
 } from "./TapCombo";
 import {
   DESTINATIONS, STAGE_2_AUDIT, STAGE_3_AUDIT, STAGE_4_AUDIT, STAGE_5_AUDIT, STAGE_ORDER, destinationTitle,
   type ProgDestination, type ProgressionRecord,
 } from "./progression";
-import { OpeningNarrationList, ProgressionPanel } from "./ProgressionPanel";
+import { OpeningNarrationList } from "./ProgressionPanel";
+import {
+  NavigationPanel, navigationStatusFor,
+  type NavigationMode, type NavigationSelection,
+} from "./NavigationPanel";
 import {
   OPENING_NARRATION_SETS, OPENING_NARRATION_THRESHOLDS,
   openingNarrationCueForStep, openingNarrationSetForDeaths,
@@ -46,13 +52,18 @@ import {
   astralTargetPosition, branchPosition, mergeAstralJourney,
   normalizeAstralJourney, segmentForStep,
 } from "./astralJourney";
-import { ProgressionMap } from "./ProgressionMap";
 import {
   HOUSE_MIN_TAPS, HOUSE_ROOMS, LAB_SEQUENCE, TRANSFORM_SOLUTION,
   normalizeHouseState,
 } from "./HouseJourney";
 import {
-  PASSIVE_PER_BEAT, flashProbability, passiveEmissionCount, tapBurstModel,
+  PASSIVE_ARC_HALF_ANGLE_RAD, PASSIVE_SPARKLE_MOTION,
+  SPARKLE_SPAWN_RADIUS_MAX_PX, SPARKLE_SPAWN_RADIUS_MIN_PX,
+  TAP_ARC_HALF_ANGLE_RAD, advanceSparkleSustain, emptySparkleSustain,
+  flashProbability, passiveEmissionCount, passiveExpectedPerBeat,
+  ringHoleAt, rippleMaxRadiusPx, rippleReachesTarget,
+  sampleVisualSpawn, sparkleSustainMultipliers, tapBurstModel,
+  tapsPerSecond,
 } from "./approachParticles";
 
 type State = ApiResponse<typeof api, "getState">;
@@ -133,7 +144,7 @@ const SCENES: { id: string; label: string; icon: string; group: string }[] = [
 ].map(([id, label, icon, group]) => ({ id: id!, label: label!, icon: icon!, group: group! }));
 
 type DevView =
-  | "overview" | "progression-overview" | "progression-map" | "progression-terminology" | "progression-generate"
+  | "overview" | "navigation-overview" | "navigation-graph" | "navigation-terminology" | "navigation-generate"
   | "destination" | "scene" | "record" | "surgery" | "planned"
   | "content-messages" | "content-questions" | "content-coupons" | "content-media"
   | "state" | "data" | "audiovisual" | "logs" | "tests";
@@ -170,23 +181,25 @@ const LOC_SCENE: Record<string, string> = {
 };
 
 /**
- * Progression first: Area → Stage → Destination → Scene → Beat, with
+ * Navigation first: Area → Stage → Destination → Scene → Beat, with
  * Routes, Connector Scenes and Crossroads between Destinations.
  * The sidebar lists ALL Destinations grouped by Area → Stage, plus
- * generated Connector Scenes/Crossroads in route order. Surgery is one
- * nested puzzle Scene group, never a top-level section.
+ * generated Connector Scenes/Crossroads in route order; the bottom
+ * drawer shows the shared NavigationPanel — the same surface as the
+ * NAV drawer — synced with this tree. Surgery is one nested puzzle
+ * Scene group, never a top-level section.
  */
 function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; fromDestination: string; toDestination: string; status: string }[] = []): NavNode[] {
   const areas: NavNode[] = [];
   for (const dest of DESTINATIONS) {
     let area = areas.find((a) => a.label === `Area · ${dest.area}`);
     if (!area) {
-      area = { id: `area:${dest.area}`, label: `Area · ${dest.area}`, view: "progression-overview", children: [] };
+      area = { id: `area:${dest.area}`, label: `Area · ${dest.area}`, view: "navigation-overview", children: [] };
       areas.push(area);
     }
     let stage = area.children!.find((a) => a.label === `Stage · ${dest.stage}`);
     if (!stage) {
-      stage = { id: `stage:${dest.area}:${dest.stage}`, label: `Stage · ${dest.stage}`, view: "progression-overview", children: [] };
+      stage = { id: `stage:${dest.area}:${dest.stage}`, label: `Stage · ${dest.stage}`, view: "navigation-overview", children: [] };
       area.children!.push(stage);
     }
     stage.children!.push({
@@ -209,44 +222,44 @@ function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; from
   return [
     { id: "overview", label: "Overview", view: "overview" },
     {
-      id: "progression", label: "Progression", view: "progression-overview",
+      id: "navigation", label: "Navigation", view: "navigation-overview",
       children: [
-        { id: "progression-map", label: "Progression Map (graph + authoring)", view: "progression-map" },
-        { id: "progression-terminology", label: "Terminology: Area→Stage→Destination→Scene→Beat", view: "progression-terminology" },
-        { id: "progression-generate", label: "Generate Scenes between Destinations", view: "progression-generate" },
+        { id: "navigation-graph", label: "Graph (authoring)", view: "navigation-graph" },
+        { id: "navigation-terminology", label: "Terminology: Area→Stage→Destination→Scene→Beat", view: "navigation-terminology" },
+        { id: "navigation-generate", label: "Generate Scenes between Destinations", view: "navigation-generate" },
         ...areas,
         {
-          id: "connectors", label: "Connector Scenes & Crossroads (route order)", view: "progression-generate",
+          id: "connectors", label: "Connector Scenes & Crossroads (route order)", view: "navigation-generate",
           children: generated.length
             ? generated.map((r) => ({
               id: `record:${r.ckey}`,
               label: `${r.kind === "crossroad" ? "Crossroad" : "Connector"} · ${r.title}`,
               view: "record" as DevView, recordKey: r.ckey,
             }))
-            : [{ id: "connectors-empty", label: "None generated yet — generate between two Destinations", view: "progression-generate" as DevView }],
+            : [{ id: "connectors-empty", label: "None generated yet — generate between two Destinations", view: "navigation-generate" as DevView }],
         },
         {
-          id: "routes", label: "Routes (custom edges)", view: "progression-map",
+          id: "routes", label: "Routes (custom edges)", view: "navigation-graph",
           children: routes.length
             ? routes.map((r) => ({
               id: `route:${r.ckey}`,
               label: `Route · ${destinationTitle(r.fromDestination)} → ${destinationTitle(r.toDestination)} (${r.status})`,
-              view: "progression-map" as DevView,
+              view: "navigation-graph" as DevView,
             }))
-            : [{ id: "routes-empty", label: "No custom Routes yet — Add Route on the Map", view: "progression-map" as DevView }],
+            : [{ id: "routes-empty", label: "No custom Routes yet — Add Route on the graph", view: "navigation-graph" as DevView }],
         },
         {
-          id: "puzzle-requests", label: "Requested Puzzle Scenes", view: "progression-map",
+          id: "puzzle-requests", label: "Requested Puzzle Scenes", view: "navigation-graph",
           children: puzzleRequests.length
             ? puzzleRequests.map((r) => ({
               id: `record:${r.ckey}`,
               label: `★ ${r.title} (${r.status})`,
               view: "record" as DevView, recordKey: r.ckey,
             }))
-            : [{ id: "puzzle-requests-empty", label: "None requested yet — Request Puzzle on the Map", view: "progression-map" as DevView }],
+            : [{ id: "puzzle-requests-empty", label: "None requested yet — Request Puzzle on the graph", view: "navigation-graph" as DevView }],
         },
         {
-          id: "puzzles", label: "Puzzles", view: "progression-overview",
+          id: "puzzles", label: "Puzzles", view: "navigation-overview",
           children: [
             {
               id: "puzzle-surgery", label: "Surgery puzzle (Scenes)", view: "surgery",
@@ -288,10 +301,10 @@ function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; from
 }
 
 const VIEW_NODE: Record<string, string> = {
-  overview: "overview", "progression-overview": "progression",
-  "progression-map": "progression-map",
-  "progression-terminology": "progression-terminology",
-  "progression-generate": "progression-generate",
+  overview: "overview", "navigation-overview": "navigation",
+  "navigation-graph": "navigation-graph",
+  "navigation-terminology": "navigation-terminology",
+  "navigation-generate": "navigation-generate",
   surgery: "puzzle-surgery",
   "content-messages": "content-messages", "content-questions": "content-questions",
   "content-coupons": "content-coupons", "content-media": "content-media",
@@ -354,31 +367,61 @@ const btn = "rounded-full bg-white/[0.07] px-3 py-2 text-xs font-semibold text-p
 const btnPink = "rounded-full bg-[#ff2e88] px-3 py-2 text-xs font-bold text-white active:scale-95 transition";
 const inputCls = "w-full rounded-xl border border-pink-300/25 bg-black/50 px-3 py-2 text-sm text-pink-50 outline-none focus:border-pink-400";
 
+/** Sidebar node → shared NavigationPanel mode/selection, when the
+ *  node belongs to the Navigation section. Surgery/planned keep
+ *  their own Dev views and return null. */
+function navigationSyncForNode(
+  node: NavNode,
+): { mode: NavigationMode; selection?: NavigationSelection } | null {
+  switch (node.view) {
+    case "navigation-graph": return { mode: "graph" };
+    case "navigation-overview":
+    case "navigation-terminology": return { mode: "overview" };
+    case "navigation-generate": return { mode: "generate" };
+    case "destination":
+      return node.destId
+        ? { mode: "journey", selection: { kind: "destination", destId: node.destId } }
+        : { mode: "journey", selection: null };
+    case "scene":
+      return node.destId && node.sceneId
+        ? { mode: "journey", selection: { kind: "scene", destId: node.destId, sceneId: node.sceneId } }
+        : { mode: "journey", selection: null };
+    case "record":
+      return node.recordKey
+        ? { mode: "journey", selection: { kind: "record", ckey: node.recordKey } }
+        : { mode: "journey", selection: null };
+    default: return null;
+  }
+}
+
 export function DevDrawer(props: DevDrawerProps) {
   const { data, open, setOpen } = props;
   const navTree = buildNavTree(data.progressionScenes ?? [], data.progressionRoutes ?? []);
   const [previewRecord, setPreviewRecord] = useState<ProgressionRecord | null>(null);
-  const [mapEditor, setMapEditor] = useState<
-    | { kind: "destination"; destId: string }
-    | { kind: "scene"; destId: string; sceneId: string }
-    | { kind: "record"; ckey: string }
-    | null
-  >(null);
   const [navState, setNavState] = useState<{ selected: string; expanded: string[] }>(() => {
-    const fallback = { selected: "progression", expanded: ["progression"] };
+    const fallback = { selected: "navigation", expanded: ["navigation"] };
     try {
       const raw = window.localStorage.getItem("ily-dev-nav");
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as { selected?: unknown; expanded?: unknown };
+      // The old Dev Progression section is Navigation now: migrate
+      // persisted selections/expansions from its ids to the new ones.
+      const migrateId = (id: string) => id
+        .replace(/^progression-map$/, "navigation-graph")
+        .replace(/^progression-terminology$/, "navigation-terminology")
+        .replace(/^progression-generate$/, "navigation-generate")
+        .replace(/^progression$/, "navigation")
+        .replace(/^journey.*$/, "navigation").replace(/^locations$/, "navigation");
       const migrated = typeof parsed.selected === "string"
-        ? parsed.selected.replace(/^navigation$/, "progression")
-            .replace(/^journey.*$/, "progression").replace(/^locations$/, "progression")
+        ? migrateId(parsed.selected)
         : fallback.selected;
       return {
         selected: findNode(buildNavTree(data.progressionScenes ?? [], data.progressionRoutes ?? []), migrated)
           ? migrated : fallback.selected,
         expanded: Array.isArray(parsed.expanded)
-          ? parsed.expanded.filter((x): x is string => typeof x === "string")
+          ? parsed.expanded
+              .filter((x): x is string => typeof x === "string")
+              .map(migrateId)
           : fallback.expanded,
       };
     } catch { return fallback; }
@@ -387,9 +430,18 @@ export function DevDrawer(props: DevDrawerProps) {
     try { window.localStorage.setItem("ily-dev-nav", JSON.stringify(navState)); } catch { /* ignore */ }
   }, [navState]);
   const expanded = new Set(navState.expanded);
-  const found = findNode(navTree, navState.selected) ?? findNode(navTree, "progression")!;
+  const found = findNode(navTree, navState.selected) ?? findNode(navTree, "navigation")!;
   const selectedNode = found.node;
   const view = selectedNode.view;
+  // Shared NavigationPanel state, lifted here so it survives leaving
+  // and returning to the Navigation section; seeded from the
+  // persisted sidebar selection.
+  const [navMode, setNavMode] = useState<NavigationMode>(
+    () => navigationSyncForNode(selectedNode)?.mode ?? "journey",
+  );
+  const [navSelection, setNavSelection] = useState<NavigationSelection>(
+    () => navigationSyncForNode(selectedNode)?.selection ?? null,
+  );
   const toggleExpanded = (id: string) =>
     setNavState((prev) => ({
       ...prev,
@@ -412,7 +464,7 @@ export function DevDrawer(props: DevDrawerProps) {
   const [contentDrafts, setContentDrafts] = useState<Record<string, string>>({});
   // The single resize option: bottom drawer fullscreen on/off. The
   // drawer content is never unmounted, only re-sized in place, so the
-  // selected Progression item, map pan/zoom and form values persist.
+  // selected Navigation item and form values persist.
   const [bottomFullscreen, setBottomFullscreen] = useState(false);
   const bottomScrollRef = useRef<HTMLDivElement | null>(null);
   const sidebarScrollRef = useRef<HTMLElement | null>(null);
@@ -537,9 +589,46 @@ export function DevDrawer(props: DevDrawerProps) {
         ...hit.path.filter((n) => n.children).map((n) => n.id),
       ])],
     }));
+    const sync = navigationSyncForNode(hit.node);
+    if (sync) {
+      setNavMode(sync.mode);
+      if (sync.selection !== undefined) setNavSelection(sync.selection);
+    }
     if (!preview) return;
     if (hit.node.scene) jump(hit.node.scene);
     else if (hit.node.view === "surgery") jump("surgery-fade");
+  };
+  /** Selection made inside the NavigationPanel highlights the same
+   *  node in the sidebar tree (no jump — the panel already shows it). */
+  const syncSidebarToSelection = (selection: NavigationSelection) => {
+    const id = selection === null ? "navigation"
+      : selection.kind === "destination" ? `dest:${selection.destId}`
+      : selection.kind === "scene" ? `scene:${selection.destId}:${selection.sceneId}`
+      : `record:${selection.ckey}`;
+    const hit = findNode(navTree, id);
+    if (!hit) return;
+    setNavState((prev) => ({
+      selected: id,
+      expanded: [...new Set([
+        ...prev.expanded,
+        ...hit.path.filter((n) => n.children).map((n) => n.id),
+      ])],
+    }));
+  };
+  const syncSidebarToModeTab = (mode: NavigationMode) => {
+    if ((mode === "journey" || mode === "tree") && navSelection) return;
+    const id = mode === "graph" ? "navigation-graph"
+      : mode === "generate" ? "navigation-generate"
+      : "navigation";
+    const hit = findNode(navTree, id);
+    if (!hit) return;
+    setNavState((prev) => ({
+      selected: id,
+      expanded: [...new Set([
+        ...prev.expanded,
+        ...hit.path.filter((n) => n.children).map((n) => n.id),
+      ])],
+    }));
   };
   const selectView = (next: DevView) => selectNodeById(VIEW_NODE[next] ?? "overview");
 
@@ -890,7 +979,8 @@ export function DevDrawer(props: DevDrawerProps) {
       const stage4Scenes = stage4Destinations.flatMap((d) => d.scenes);
       const stage4Beats = stage4Scenes.flatMap((s) => s.beats);
       check("Stage 4 audit: 160-tap astral journey, first fork, persistence",
-        STAGE_ORDER[3] === "Astral Navigation" &&
+        stage4Beats.length > 0 &&
+          STAGE_ORDER[3] === "Astral Navigation" &&
           STAGE_ORDER[4] === "The Nested World" &&
           JSON.stringify(stage4Destinations.map((d) => d.id)) ===
             JSON.stringify(["astral-plane", "planet-house"]) &&
@@ -980,26 +1070,109 @@ export function DevDrawer(props: DevDrawerProps) {
         "Stage 5 = The Nested World: Heart-Seed room (5 heart taps → coupon handwritten-note + fragments p0-0/p0-1 → message → colour/flower questions = 8, awards idempotent, never double) → Kafka house (permit 3, forced perspective 4, Ames 3, Necker 3, Penrose 5, transform rotate>reflect>shear 4, loop room 2) → lab shrink ray (discover/prepare/calibrate×3/aim×2/fire/enter = 9, cannot fire early or strand) → terrarium rainforest (fireflies ×3 + garden gate = 4). Minimum 45 taps. Checkpoint: Surgery extraction sets it (server+local, journal once); Astral Plane star dim/locked before, secret shortcut to saved astral position after; reload resumes house room or astral, never Opening/Surgery; ordinary restart keeps checkpoint/fork/rewards, owner reset clears all. House progress persists server house_journey + local, room monotonic, window star in every room.");
     }
     {
-      const centre = tapBurstModel({ dx: 0, dy: 0, viewportWidth: 390, fallbackDirectionRad: 0 });
-      const edge = tapBurstModel({ dx: 146.25, dy: 0, viewportWidth: 390 });
-      const leftTap = tapBurstModel({ dx: -100, dy: 0, viewportWidth: 390 });
-      const aboveTap = tapBurstModel({ dx: 0, dy: -100, viewportWidth: 390 });
-      const outside = tapBurstModel({ dx: 300, dy: 0, viewportWidth: 390 });
-      const bigger = tapBurstModel({ dx: 0, dy: 0, viewportWidth: 390, outerDiameterPercent: 100 });
-      check("Opening particles: flash decay, opposite-side burst, r scaling",
+      const centre = tapBurstModel({ dx: 0, dy: 0, viewportWidth: 390, viewportHeight: 844, award: 3, tapsPerSecond: 3 });
+      const edge = tapBurstModel({ dx: 146.25, dy: 0, viewportWidth: 390, viewportHeight: 844, award: 0.1, tapsPerSecond: 3 });
+      const slow = tapBurstModel({ dx: 0, dy: 0, viewportWidth: 390, viewportHeight: 844, award: 3, tapsPerSecond: 1 / 3 });
+      const fast = tapBurstModel({ dx: 0, dy: 0, viewportWidth: 390, viewportHeight: 844, award: 3, tapsPerSecond: 5 });
+      const outside = tapBurstModel({ dx: 300, dy: 0, viewportWidth: 390, viewportHeight: 844, award: 0, tapsPerSecond: 3 });
+      // Seeded spawns: ~30px ring, passive only top-centred 90°,
+      // tap ejection across the top 180°, all initially trending up.
+      let seed = 123456789;
+      const seeded = () => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648;
+      };
+      let radiusOk = true;
+      let passiveArcOk = true;
+      let tapArcOk = true;
+      let tapSpread = 0;
+      const samples = 600;
+      for (let i = 0; i < samples; i++) {
+        const passive = sampleVisualSpawn({ random: seeded, ...PASSIVE_SPARKLE_MOTION });
+        if (passive.radiusPx < SPARKLE_SPAWN_RADIUS_MIN_PX || passive.radiusPx > SPARKLE_SPAWN_RADIUS_MAX_PX) radiusOk = false;
+        if (Math.abs(passive.angleRad + Math.PI / 2) > PASSIVE_ARC_HALF_ANGLE_RAD + 1e-9) passiveArcOk = false;
+        if (passive.offsetY >= 0) passiveArcOk = false;
+        const tap = sampleVisualSpawn({
+          random: seeded,
+          arcHalfAngleRad: centre.arcHalfAngleRad,
+          outwardVelocityPxPerSec: centre.outwardVelocityPxPerSec,
+          upwardBiasPxPerSec: centre.upwardBiasPxPerSec,
+          alignRatePerSec: centre.alignRatePerSec,
+          riseSpeedPxPerSec: centre.riseSpeedPxPerSec,
+        });
+        if (Math.abs(tap.angleRad + Math.PI / 2) > TAP_ARC_HALF_ANGLE_RAD + 1e-9) tapArcOk = false;
+        if (tap.offsetY > 0.001) tapArcOk = false;
+        tapSpread = Math.max(tapSpread, Math.abs(tap.offsetX));
+      }
+      // Sustain simulation: 4 taps/sec held — baseline at 3s,
+      // size grows 3–15s, brightness/spin tiers at 15/30/45/60s.
+      let sustain = emptySparkleSustain();
+      const simTimes: number[] = [];
+      for (let t = 0; t <= 61; t += 0.25) {
+        simTimes.push(t);
+        sustain = advanceSparkleSustain(sustain, t, tapsPerSecond(simTimes, t), true);
+      }
+      const at61 = sparkleSustainMultipliers(sustain.sustainSec);
+      const broken = advanceSparkleSustain(sustain, 64, 0, false);
+      // Ring holes: every 5% of circumference, ~40% open.
+      let holeCount = 0;
+      for (let i = 0; i < 720; i++) {
+        if (ringHoleAt((i / 720) * Math.PI * 2, 0)) holeCount += 1;
+      }
+      check("Dark room: flash decay, dynamic sparkles, sustain, tap ripples",
         flashProbability(1) === 1 && flashProbability(2) === 0.5 &&
-          flashProbability(3) === 0.25 && flashProbability(5) === 0.0625 &&
-          PASSIVE_PER_BEAT === 3.75 &&
-          passiveEmissionCount(0.1) === 4 && passiveEmissionCount(0.9) === 3 &&
-          centre.count === 36 && edge.count === 12 && centre.count > edge.count &&
-          centre.coneHalfDeg === 30 && edge.coneHalfDeg === 8 &&
-          centre.velocityPxPerSec === 55 && edge.velocityPxPerSec === 150 &&
-          centre.meander > edge.meander &&
-          Math.abs(leftTap.directionRad) < 1e-9 &&
-          Math.abs(aboveTap.directionRad - Math.PI / 2) < 1e-9 &&
+          flashProbability(3) === 0.25 && flashProbability(4) === 0.125 &&
+          flashProbability(5) === 0 && flashProbability(50) === 0 &&
+          passiveExpectedPerBeat(0) < 0.05 &&
+          passiveExpectedPerBeat(1) > passiveExpectedPerBeat(0.5) &&
+          passiveEmissionCount(0, 0.5) === 0 &&
+          radiusOk && passiveArcOk && tapArcOk && tapSpread > 25 &&
+          centre.arcHalfAngleRad === Math.PI / 2 &&
+          PASSIVE_SPARKLE_MOTION.arcHalfAngleRad === Math.PI / 4 &&
+          centre.alignRatePerSec < PASSIVE_SPARKLE_MOTION.alignRatePerSec &&
+          slow.count < centre.count && centre.count < fast.count &&
+          centre.count > edge.count &&
           outside.outside && outside.count === 3 &&
-          bigger.count === 48 && bigger.count > centre.count,
-        "Flash p_n = 0.5^(n−1) (tap1 100%, tap2 50%, tap3 25%…), reset on death/fresh approach. Passive 3.75/beat avg (−25% from 5). Tap burst exits opposite side (left tap → rightward 0°, above tap → downward 90°), cone ±30° centre → ±8° edge, velocity 55→150px/s, count=round(48×outerFraction×(1−0.68r)): 36 centre / 24 mid / 12 edge at 75% outer, 48 centre at 100% outer. Outside border: no progress + minimal 3-particle edge burst. Keyboard = centre-like diffuse burst, counts for flash decay. Cap 220 particles.");
+          tapsPerSecond([0, 1, 2], 2) === 1 &&
+          sustain.baselineTps !== null && sustain.sustainSec >= 60 &&
+          sparkleSustainMultipliers(3).sizeScale === 1 &&
+          sparkleSustainMultipliers(9).sizeScale > 1.7 &&
+          sparkleSustainMultipliers(15).sizeScale === 2.6 &&
+          sparkleSustainMultipliers(90).sizeScale === 2.6 &&
+          sparkleSustainMultipliers(14).tier === 0 &&
+          sparkleSustainMultipliers(15).tier === 1 &&
+          sparkleSustainMultipliers(30).tier === 2 &&
+          sparkleSustainMultipliers(45).tier === 3 &&
+          sparkleSustainMultipliers(60).tier === 4 &&
+          at61.tier === 4 &&
+          at61.brightnessScale > sparkleSustainMultipliers(15).brightnessScale &&
+          at61.spinRadPerSec > sparkleSustainMultipliers(15).spinRadPerSec &&
+          broken.sustainSec === 0 && broken.baselineTps === null &&
+          rippleMaxRadiusPx(844) === 211 &&
+          centre.rippleMaxRadiusPx === 211 &&
+          rippleReachesTarget(211, 844) && !rippleReachesTarget(212, 844) &&
+          holeCount / 720 > 0.34 && holeCount / 720 < 0.46 &&
+          ringHoleAt(0.3, 0) === ringHoleAt(0.3 + Math.PI / 10, 0),
+        `Flash 100/50/25/12.5/0% by tap, reset on death. Passive sparkles virtually none at first (${passiveExpectedPerBeat(0)}/beat → ${passiveExpectedPerBeat(1).toFixed(2)}/beat), top-centred 90° only; tap ejection top 180°, both from the ${SPARKLE_SPAWN_RADIUS_MIN_PX}–${SPARKLE_SPAWN_RADIUS_MAX_PX}px ring trending straight up (tap align ${centre.alignRatePerSec}/s slower than passive ${PASSIVE_SPARKLE_MOTION.alignRatePerSec}/s, wider spread). Ejected count scales with taps/sec over trailing 3s: ${slow.count} @⅓tps → ${centre.count} @3tps → ${fast.count} @5tps centre, ${edge.count} edge, 3 outside. Sustain: baseline snapshotted at 3s, ≥90% held → size ×1→×2.6 over 3–15s, brightness/spin tiers at 15/30/45/60s capped 1m (sim 4tps: sustain ${sustain.sustainSec.toFixed(0)}s, tier ${at61.tier}, brightness ×${at61.brightnessScale.toFixed(2)}, spin ${at61.spinRadPerSec.toFixed(1)}rad/s); dropping below 90% breaks it. Ripples originate at the tap point, max reach ¼ phone height (${centre.rippleMaxRadiusPx}px @844), so taps farther than that never reach the target; invisible award rings shimmer/block where crossed, holes every 5% of circumference (${Math.round((holeCount / 720) * 100)}% open) pass with a rainbow glint.`);
+    }
+    {
+      const back = roomBackCorners({ cx: 195, cy: 388, backHW: 390 * ROOM_PERSPECTIVE.backHalfWidthFraction, backHH: 844 * ROOM_PERSPECTIVE.backHalfHeightFraction, tilt: 0 });
+      const backTopDown = roomBackCorners({ cx: 195, cy: 388, backHW: 100, backHH: 100, tilt: 1 });
+      const near = roomNearCorners(390, 844, 0);
+      const side = (a: [number, number], b: [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const top = side(back[0]!, back[1]!);
+      const bottom = side(back[3]!, back[2]!);
+      const left = side(back[0]!, back[3]!);
+      const right = side(back[1]!, back[2]!);
+      check("Room perspective: bigger, more distant, lowered orthogonality",
+        ROOM_PERSPECTIVE.backHalfWidthFraction < ROOM_PERSPECTIVE.previousBackFraction &&
+          ROOM_PERSPECTIVE.backHalfHeightFraction < ROOM_PERSPECTIVE.previousBackFraction &&
+          Math.abs(top - bottom) > 4 && Math.abs(left - right) > 4 &&
+          back[0]![1] !== back[1]![1] && back[3]![1] !== back[2]![1] &&
+          near.some(([x, y]) => x < -40 || x > 430 || y < -40 || y > 884) &&
+          backTopDown[0]![0] === 95 && backTopDown[0]![1] === 288 &&
+          backTopDown[2]![0] === 295 && backTopDown[2]![1] === 488,
+        `Back wall half-extents ${ROOM_PERSPECTIVE.backHalfWidthFraction * 100}%W/${ROOM_PERSPECTIVE.backHalfHeightFraction * 100}%H (was 30/30: farther), near opening overflows frame asymmetrically, depth frames stretch walls (bigger volume). Back quad skewed: top ${top.toFixed(0)}px vs bottom ${bottom.toFixed(0)}px, left ${left.toFixed(0)}px vs right ${right.toFixed(0)}px, slanted top/bottom edges — no right angles. Skew fades to exact rectangle top-down for ILY; target centre/scoring untouched.`);
     }
     {
       const at20 = comboSegmentPercents(20);
@@ -1035,6 +1208,24 @@ export function DevDrawer(props: DevDrawerProps) {
           comboPulseOffset(0) === 0 && comboPulseOffset(0.76) === -1 &&
           comboPulseOffset(0.97) === 1 && comboPulseOffset(0.9999) === 6,
         `14 filled stops + black track: orange→yellow (bottom) →green/turquoise/blues/purple/violet→red at side tops →peachy @top25% →baby @50% →hottest pink @100%. Pulse weights sum ${weightSum}% (75 current, −1..−5: 8/6/4/2/1, +1..+6: 2/1/0.5/0.25/0.17/0.08).`);
+      // Live engine simulation: the perimeter bars fill on presses
+      // and drain after grace — verified, not just modelled.
+      const engine = createTapComboEngine();
+      engine.api.simulateClicks(20);
+      const engineAt20 = engine.api.getSnapshot();
+      engine.api.simulateClicks(40);
+      const engineAt60 = engine.api.getSnapshot();
+      engine.api.simulateInactivity(2);
+      const engineGraceHeld = engine.api.getSnapshot();
+      engine.api.simulateInactivity(10);
+      const drained = engine.api.getSnapshot();
+      check("Border tap-combo perimeter: engine fill/grace/drain",
+        engineAt20.totalUnits === 20 && engineAt20.percents.bottom === 100 &&
+          engineAt60.totalUnits === 60 && engineAt60.percents.sides === 100 &&
+          engineGraceHeld.totalUnits === 60 &&
+          drained.totalUnits < 60 && drained.totalUnits > 40 &&
+          engine.state.presses === 60,
+        `Perimeter engine simulated live: 20 presses → bottom 100%, 60 → sides 100%, 2s inactivity held by sides grace (${engineGraceHeld.totalUnits}), +10s drains to ${drained.totalUnits.toFixed(1)} (sides ${drained.percents.sides.toFixed(0)}%). Approach taps press it once each via onApproachTap (button excluded from the global listener, no double count); canvas aria-label reports total + session presses. Note: slow automated probe taps (>grace apart in page time) drain back to 0 between captures — human-rate tapping accumulates.`);
     }
     check("Blood hints: scrawled variable variants, audited reveal",
       BLOOD_HINTS.length === 9 && BLOOD_HINTS[8]!.includes("white dot") &&
@@ -1075,12 +1266,12 @@ export function DevDrawer(props: DevDrawerProps) {
     check("Surgery sequence registry",
       SCENES.filter((s) => s.group === "Surgery").length >= 9,
       "Scalpel → trace → forceps → position → long-press → tweezers → tap heart → white dot scenes all jumpable.");
-    check("Progression taxonomy + Destinations",
+    check("Navigation taxonomy + Destinations",
       DESTINATIONS.length >= 18 && DESTINATIONS.every((d) => d.area && d.stage && d.scenes.length > 0),
       `${DESTINATIONS.length} Destinations grouped Area → Stage, each with Scenes/Beats; Connector Scenes/Crossroads: ${(data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length}.`);
-    check("Progression Map + authoring records",
+    check("Navigation graph + authoring records",
       Array.isArray(data.progressionRoutes) && Array.isArray(data.progressionScenes),
-      `Map graph: ${DESTINATIONS.length} Destinations, ${(data.progressionRoutes ?? []).length} custom Routes, ${(data.progressionScenes ?? []).filter((r) => r.kind === "puzzle").length} puzzle requests; authoring actions are owner-gated server-side.`);
+      `Navigation graph: ${DESTINATIONS.length} Destinations, ${(data.progressionRoutes ?? []).length} custom Routes, ${(data.progressionScenes ?? []).filter((r) => r.kind === "puzzle").length} puzzle requests; authoring actions are owner-gated server-side.`);
     check("Astral navigation puzzle scene",
       DESTINATIONS.some((d) => d.id === "astral-plane" && d.scenes.some((x) => x.interaction === "crossroad choice")),
       "Astral journey Scenes include drift/clusters/approach, the Crossroad fork, both branch Scenes and merge before the tiny planet.");
@@ -1148,12 +1339,14 @@ export function DevDrawer(props: DevDrawerProps) {
       `${ring.diameterPercent}%=${approachTargetDiameterPx(ring.diameterPercent, telemetryWidth).toFixed(2)}px/+${ring.award}`).join(" · ")} · ` +
     `counts ${APPROACH_TARGET_AWARDS.map((award) =>
       `+${award}:${telemetry.awardCounts[String(award)] ?? 0}`).join(" ")} · ` +
-    `particles: passive ${PASSIVE_PER_BEAT}/beat (old 5, −25%) · tap #${telemetry.particleTapNumber ?? 0} ` +
+    `particles: passive ~${passiveExpectedPerBeat(telemetry.requiredProgress ? telemetry.progress / telemetry.requiredProgress : 0).toFixed(2)}/beat top-90° · tap #${telemetry.particleTapNumber ?? 0} ` +
     `flash p=${telemetry.particleFlashProbability?.toFixed(4) ?? "1"}${telemetry.particleFlash ? " FLASHED" : ""} · ` +
-    `r=${telemetry.particleR?.toFixed(3) ?? "—"} count=${telemetry.particleCount ?? "—"} ` +
-    `cone ±${telemetry.particleConeHalfDeg?.toFixed(1) ?? "—"}° vel=${telemetry.particleVelocity?.toFixed(0) ?? "—"}px/s ` +
-    `dir=${telemetry.particleDirectionDeg?.toFixed(0) ?? "—"}°${telemetry.particleOutside ? " OUTSIDE (3-particle edge burst)" : ""} · ` +
-    `formula count=round(48×outerFraction×(1−0.68r)), outer=${props.devParams.outerDiameterPercent}%`;
+    `r=${telemetry.particleR?.toFixed(3) ?? "—"} count=${telemetry.particleCount ?? "—"} top-180° ` +
+    `ring ${telemetry.particleSpawnRadiusMinPx ?? "—"}–${telemetry.particleSpawnRadiusMaxPx ?? "—"}px rise=${telemetry.particleUpwardVelocity?.toFixed(0) ?? "—"}px/s ripples=${telemetry.particleRippleCount ?? "—"} from tap point, reach ¼H vel=${telemetry.particleVelocity?.toFixed(0) ?? "—"}px/s` +
+    `${telemetry.particleOutside ? " OUTSIDE (3-particle edge burst)" : ""} · ` +
+    `rate=${telemetry.particleTapsPerSecond?.toFixed(2) ?? "—"}tps/3s sustain=${telemetry.particleSustainSec?.toFixed(1) ?? "—"}s baseline=${telemetry.particleBaselineTps?.toFixed(2) ?? "measuring"} ` +
+    `size×${telemetry.particleSizeScale?.toFixed(2) ?? "1"} bright×${telemetry.particleBrightnessScale?.toFixed(2) ?? "1"} spin=${telemetry.particleSpinRadPerSec?.toFixed(1) ?? "0.6"}rad/s tier=${telemetry.particleSustainTier ?? 0} · ` +
+    `formula count=min(44, round((8+6×tps₃)×(1−0.5r))), outer=${props.devParams.outerDiameterPercent}%`;
   const comboReadout =
     `tap combo: ${comboSnapshot.totalUnits.toFixed(1)}/160 units · ` +
     `bottom ${comboSnapshot.percents.bottom.toFixed(1)}% · sides ${comboSnapshot.percents.sides.toFixed(1)}% · top ${comboSnapshot.percents.top.toFixed(1)}% · ` +
@@ -1199,14 +1392,14 @@ export function DevDrawer(props: DevDrawerProps) {
     if (!props.introDone) return props.devStateText.includes(`scene=${node.scene} `);
     return LOC_SCENE[props.locationLabel] === node.scene;
   };
-  const statusForDestination = (dest: ProgDestination): string => {
-    if (dest.planned) return "planned";
-    if (props.introDone && dest.loc && props.locationLabel === dest.loc) return "current";
-    if (dest.id === "endless-garden" && data.finale) return "completed";
-    if (dest.loc && data.discovered.includes(dest.loc)) return "discovered";
-    if (!props.introDone && ["red-dot", "listening-room", "podium-heart", "rainbow-bloom", "operating-theatre", "astral-plane", "planet-house"].includes(dest.id)) return "current stage";
-    return props.introDone || data.beat > 0 ? "locked" : "ahead";
-  };
+  const statusForDestination = (dest: ProgDestination): string =>
+    navigationStatusFor(dest, {
+      introDone: props.introDone,
+      locationLabel: props.locationLabel,
+      discovered: data.discovered,
+      finale: data.finale,
+      beat: data.beat,
+    });
   const badge = (node: NavNode): string | null => {
     if (node.recordKey) {
       const r = (data.progressionScenes ?? []).find((x) => x.ckey === node.recordKey);
@@ -1225,7 +1418,7 @@ export function DevDrawer(props: DevDrawerProps) {
       if (props.introDone && props.locationLabel === node.loc) return "● here";
       return data.discovered.includes(node.loc) ? "✓" : "○";
     }
-    if (node.id === "progression") return `${progressPct}%`;
+    if (node.id === "navigation") return `${progressPct}%`;
     if (node.id === "routes") return `${(data.progressionRoutes ?? []).length}`;
     if (node.id === "puzzle-requests") {
       return `${(data.progressionScenes ?? []).filter((r) => r.kind === "puzzle").length}`;
@@ -1356,7 +1549,7 @@ export function DevDrawer(props: DevDrawerProps) {
                 </p>
               </div>
             </div>
-            <nav aria-label="Dev progression" ref={sidebarScrollRef}
+            <nav aria-label="Dev navigation" ref={sidebarScrollRef}
               className="min-h-0 flex-1 overflow-y-auto p-1.5 pr-5">
               {navTree.map((node) => renderNode(node, 0))}
             </nav>
@@ -1430,7 +1623,7 @@ export function DevDrawer(props: DevDrawerProps) {
                   `progress: ${progressPct}% · finale=${data.finale} · growth=${data.growth}`,
                   `fps: ${props.fps} · frame ${props.frameMs.toFixed(1)}ms`,
                   `counts: discovered=${data.discovered.length} fragments=${data.fragments.length}/${ALL_FRAGMENT_IDS.length} answers=${data.answers.length} coupons=${data.coupons.length} grown=${data.grown.length} photos=${data.photos.length} overrides=${data.contentOverrides.length}`,
-                  `progression: ${DESTINATIONS.length} Destinations · ${(data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length} Connector Scenes/Crossroads (${(data.progressionScenes ?? []).filter((r) => r.status === "accepted").length} accepted) · ${(data.progressionScenes ?? []).filter((r) => r.kind === "scene").length} Scene refinements`,
+                  `navigation: ${DESTINATIONS.length} Destinations · ${(data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length} Connector Scenes/Crossroads (${(data.progressionScenes ?? []).filter((r) => r.status === "accepted").length} accepted) · ${(data.progressionScenes ?? []).filter((r) => r.kind === "scene").length} Scene refinements`,
                   "sharing: owner-only drawer; Riss admitted by verified identity; strangers locked with no rows.",
                   comboReadout,
                   approachReadout,
@@ -1448,112 +1641,50 @@ export function DevDrawer(props: DevDrawerProps) {
               </div>
             )}
 
-            {view === "progression-map" && (
-              <div className="space-y-3">
-                <div className="flex gap-1.5" role="tablist" aria-label="Progression Tree or Map view">
-                  <button type="button" role="tab" aria-selected={false} className={btn}
-                    onClick={() => selectNodeById("progression", false)}>Tree</button>
-                  <button type="button" role="tab" aria-selected={true} className={btnPink}>Map</button>
-                </div>
-                <ProgressionMap
-                  records={data.progressionScenes ?? []}
-                  routes={data.progressionRoutes ?? []}
-                  statusFor={statusForDestination}
-                  onSelectDestination={(destId) => {
-                    setMapEditor({ kind: "destination", destId });
-                    setNavState((prev) => ({
-                      ...prev,
-                      expanded: [...new Set([...prev.expanded, "progression",
-                        ...(findNode(navTree, `dest:${destId}`)?.path.map((n) => n.id) ?? [])])],
-                    }));
-                  }}
-                  onSelectScene={(destId, sceneId) => setMapEditor({ kind: "scene", destId, sceneId })}
-                  onSelectRecord={(ckey) => setMapEditor({ kind: "record", ckey })}
-                  onPreviewRecord={setPreviewRecord}
-                  refresh={props.refresh}
-                  setNotice={props.setNotice}
-                />
-                {mapEditor && (
-                  <div className="border-t border-pink-300/20 pt-3">
-                    <ProgressionPanel
-                      mode={mapEditor.kind}
-                      destination={DESTINATIONS.find((d) =>
-                        d.id === (mapEditor.kind === "record" ? "" : mapEditor.destId))}
-                      scene={mapEditor.kind === "scene"
-                        ? DESTINATIONS.find((d) => d.id === mapEditor.destId)
-                            ?.scenes.find((x) => x.id === mapEditor.sceneId)
-                        : undefined}
-                      record={mapEditor.kind === "record"
-                        ? (data.progressionScenes ?? []).find((r) => r.ckey === mapEditor.ckey)
-                        : undefined}
-                      records={data.progressionScenes ?? []}
-                      statusFor={statusForDestination}
-                      onJump={jump}
-                      onPreviewRecord={setPreviewRecord}
-                      onSelectDestination={(destId) => setMapEditor({ kind: "destination", destId })}
-                      onSelectScene={(destId, sceneId) => setMapEditor({ kind: "scene", destId, sceneId })}
-                      onSelectRecord={(ckey) => setMapEditor({ kind: "record", ckey })}
-                      refresh={props.refresh}
-                      setNotice={props.setNotice}
-                    />
+            {(view === "navigation-graph" || view === "navigation-overview" ||
+              view === "navigation-terminology" || view === "navigation-generate" ||
+              view === "destination" || view === "scene" || view === "record") && (
+              <NavigationPanel
+                records={data.progressionScenes ?? []}
+                routes={data.progressionRoutes ?? []}
+                statusFor={statusForDestination}
+                mode={navMode}
+                setMode={setNavMode}
+                selection={navSelection}
+                setSelection={setNavSelection}
+                onModeTab={syncSidebarToModeTab}
+                onSelectionChange={syncSidebarToSelection}
+                onJump={jump}
+                onPreviewRecord={setPreviewRecord}
+                refresh={props.refresh}
+                setNotice={props.setNotice}
+                footer={(
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-pink-300/15 pt-2">
+                    <span className="text-[11px] font-bold text-pink-300/80">
+                      Scene tour · {SCENES[sceneIdx]?.label} ({sceneIdx + 1}/{SCENES.length})
+                    </span>
+                    <button type="button" className={btn} aria-label="Previous scene"
+                      onClick={() => jump(SCENES[(sceneIdx - 1 + SCENES.length) % SCENES.length]!.id)}>← Previous Scene</button>
+                    <button type="button" className={btn} aria-label="Next scene"
+                      onClick={() => jump(SCENES[(sceneIdx + 1) % SCENES.length]!.id)}>Next Scene →</button>
+                    <button type="button" className={tour ? btnPink : btn} aria-pressed={tour}
+                      onClick={() => setTour(!tour)}>{tour ? "Stop tour" : "Autoplay tour"}</button>
+                    {selectedNode.scene?.startsWith("surgery") && (
+                      <button type="button" className={btn}
+                        onClick={() => selectNodeById("puzzle-surgery", false)}>
+                        Surgery puzzle controls
+                      </button>
+                    )}
                   </div>
                 )}
-              </div>
-            )}
-
-            {(view === "progression-overview" || view === "progression-terminology" ||
-              view === "progression-generate" || view === "destination" ||
-              view === "scene" || view === "record") && (
-              <div className="space-y-3">
-                <div className="flex gap-1.5" role="tablist" aria-label="Progression Tree or Map view">
-                  <button type="button" role="tab" aria-selected={true} className={btnPink}>Tree</button>
-                  <button type="button" role="tab" aria-selected={false} className={btn}
-                    onClick={() => selectNodeById("progression-map", false)}>Map</button>
-                </div>
-                <ProgressionPanel
-                  mode={view === "progression-overview" ? "overview"
-                    : view === "progression-terminology" ? "terminology"
-                    : view === "progression-generate" ? "generate"
-                    : view}
-                  destination={DESTINATIONS.find((d) => d.id === selectedNode.destId)}
-                  scene={DESTINATIONS.find((d) => d.id === selectedNode.destId)
-                    ?.scenes.find((x) => x.id === selectedNode.sceneId)}
-                  record={(data.progressionScenes ?? []).find((r) => r.ckey === selectedNode.recordKey)}
-                  records={data.progressionScenes ?? []}
-                  statusFor={statusForDestination}
-                  onJump={jump}
-                  onPreviewRecord={setPreviewRecord}
-                  onSelectDestination={(destId) => selectNodeById(`dest:${destId}`, false)}
-                  onSelectScene={(destId, sceneId) => selectNodeById(`scene:${destId}:${sceneId}`)}
-                  onSelectRecord={(ckey) => selectNodeById(`record:${ckey}`, false)}
-                  refresh={props.refresh}
-                  setNotice={props.setNotice}
-                />
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-pink-300/15 pt-2">
-                  <span className="text-[11px] font-bold text-pink-300/80">
-                    Scene tour · {SCENES[sceneIdx]?.label} ({sceneIdx + 1}/{SCENES.length})
-                  </span>
-                  <button type="button" className={btn} aria-label="Previous scene"
-                    onClick={() => jump(SCENES[(sceneIdx - 1 + SCENES.length) % SCENES.length]!.id)}>← Previous Scene</button>
-                  <button type="button" className={btn} aria-label="Next scene"
-                    onClick={() => jump(SCENES[(sceneIdx + 1) % SCENES.length]!.id)}>Next Scene →</button>
-                  <button type="button" className={tour ? btnPink : btn} aria-pressed={tour}
-                    onClick={() => setTour(!tour)}>{tour ? "Stop tour" : "Autoplay tour"}</button>
-                  {selectedNode.scene?.startsWith("surgery") && (
-                    <button type="button" className={btn}
-                      onClick={() => selectNodeById("puzzle-surgery", false)}>
-                      Surgery puzzle controls
-                    </button>
-                  )}
-                </div>
-              </div>
+              />
             )}
 
             {view === "planned" && (
               <div className="space-y-3">
                 <p className="text-xs text-pink-200/80">
                   Planned, not built yet: the Spine Zone Destination and future puzzles
-                  slot into Progression → Puzzles as they land. Surgery and the astral
+                  slot into Navigation → Puzzles as they land. Surgery and the astral
                   navigation puzzle are live nested puzzle Scenes.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -1564,7 +1695,7 @@ export function DevDrawer(props: DevDrawerProps) {
                   <button type="button" className={btn}
                     onClick={() => selectNodeById("dest:spine", false)}>Spine Zone Destination</button>
                   <button type="button" className={btn}
-                    onClick={() => selectNodeById("progression-generate", false)}>
+                    onClick={() => selectNodeById("navigation-generate", false)}>
                     Generate Connector Scenes
                   </button>
                 </div>
