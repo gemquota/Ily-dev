@@ -1,0 +1,17 @@
+// Static GitHub Pages shim: no Muse space backend here. Seed/read-only
+// responses only; writes are acknowledged locally and do not persist.
+(function(){
+ const H={"getState": {"beat": 0, "discovered": [], "fragments": [], "finale": false, "growth": 0, "approachStep": 0, "isOwner": false, "locked": false, "answers": [], "coupons": [], "grown": [], "photos": [], "contentOverrides": [], "progressionScenes": [], "progressionRoutes": [], "astralJourney": {"step": 0, "fork": "", "attempts": 0, "reward": "", "revisited": [], "checkpoint": false}, "houseJourney": {"room": 0, "state": "{}", "attempts": 0, "completed": false}}, "getJournal": {"entries": []}, "unlockExplicit": {"url": "", "caption": "", "locked": true}, "__default": {"ok": true}};
+ const orig=window.fetch?window.fetch.bind(window):null;
+ window.fetch=async function(input,init){
+  const url=typeof input==='string'?input:input.url;
+  if(url && url.includes('/actions')){
+   let action='',args={};
+   try{const b=JSON.parse(init.body);action=b.action;args=b.args||{}}catch(e){}
+   let data=(action in H)?H[action]:(H.__default||{ok:true});
+   if(typeof data==='function') data=data(args);
+   return new Response(JSON.stringify({data}),{status:200,headers:{'content-type':'application/json'}});
+  }
+  return orig?orig(input,init):Promise.reject(new Error('no fetch'));
+ };
+})();
