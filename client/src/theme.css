@@ -1,0 +1,136 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px; --text-xs--line-height: 16px;
+  --text-sm: 14px; --text-sm--line-height: 20px;
+  --text-base: 16px; --text-base--line-height: 24px;
+  --text-lg: 18px; --text-lg--line-height: 28px;
+  --text-xl: 20px; --text-xl--line-height: 28px;
+  --text-2xl: 24px; --text-2xl--line-height: 32px;
+  --text-3xl: 30px; --text-3xl--line-height: 36px;
+  --text-4xl: 36px; --text-4xl--line-height: 40px;
+  --text-5xl: 48px; --text-5xl--line-height: 52px;
+  --font-display: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --font-body: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
+
+/* ILY is a night interior now: black, white and pink line, in both modes. */
+:root {
+  color-scheme: dark;
+  --bg: #050203;
+  --surface: #0d040c;
+  --text: #fff0f7;
+  --dim: #d8a7c4;
+  --border: rgba(255, 214, 232, 0.16);
+  --accent: #ff2e88;
+  --on-accent: #ffffff;
+  --radius: 20px;
+  --space-surface: var(--surface);
+  --space-surface-alt: #16060f;
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+body { font-family: var(--font-body); background: var(--bg); }
+.font-display { font-family: var(--font-display); }
+
+@keyframes ily-beat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.14); }
+  28% { transform: scale(1.02); }
+  42% { transform: scale(1.1); }
+  60% { transform: scale(1); }
+}
+@keyframes ily-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-12px); }
+}
+@keyframes ily-twinkle {
+  0%, 100% { opacity: .25; transform: scale(.8); }
+  50% { opacity: 1; transform: scale(1.25); }
+}
+@keyframes ily-rise {
+  0% { transform: translateY(24px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes ily-spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes ily-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes ily-glow {
+  0%, 100% { filter: drop-shadow(0 0 10px rgba(255,46,136,.55)); }
+  50% { filter: drop-shadow(0 0 26px rgba(255,46,136,.95)); }
+}
+
+@keyframes ily-petal-fall {
+  0% { transform: rotate(var(--petal-rot, 0deg)) translateY(-46%); opacity: 1; }
+  30% { transform: rotate(calc(var(--petal-rot, 0deg) + 38deg)) translate(-34px, 6vh); opacity: 1; }
+  62% { transform: rotate(calc(var(--petal-rot, 0deg) + 96deg)) translate(30px, 26vh); opacity: .92; }
+  100% { transform: rotate(calc(var(--petal-rot, 0deg) + 168deg)) translate(-16px, 48vh); opacity: 0; }
+}
+.ily-petal-fall { animation: ily-petal-fall 2.7s cubic-bezier(.3,.6,.5,1) forwards; pointer-events: none; }
+
+@keyframes ily-orbit {
+  from { transform: translate(-50%, -50%) rotate(0deg) translateX(31px) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg) translateX(31px) rotate(-360deg); }
+}
+.ily-orbit { animation: ily-orbit 7s linear infinite; pointer-events: none; }
+
+@keyframes ily-star-streak {
+  0% { transform: rotate(var(--streak-angle, 0deg)) translateX(8px) scaleX(.18); opacity: 0; }
+  28% { opacity: 1; }
+  100% { transform: rotate(var(--streak-angle, 0deg)) translateX(150px) scaleX(1.65); opacity: 0; }
+}
+.ily-star-streak { animation: ily-star-streak .68s cubic-bezier(.2,.7,.3,1) forwards; }
+
+@keyframes ily-travel-flash {
+  0% { opacity: 0; transform: scale(.72); }
+  42% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+.ily-travel-flash { animation: ily-travel-flash .68s ease-out forwards; }
+
+/* Opening narration: one sparse line, fading in, holding briefly, then
+   leaving. A superseded line switches to the short crossfade-out. */
+@keyframes ily-narration {
+  0% { opacity: 0; transform: translateY(5px); }
+  14% { opacity: 1; transform: translateY(0); }
+  76% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.ily-narration {
+  animation: ily-narration 3.6s ease-in-out forwards;
+  transition: opacity .45s ease-in-out, transform .45s ease-in-out;
+}
+.ily-narration-out {
+  animation: none;
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.ily-beat { animation: ily-beat 1.6s ease-in-out infinite; transform-origin: center; }
+.ily-float { animation: ily-float 4s ease-in-out infinite; }
+.ily-twinkle { animation: ily-twinkle 2.4s ease-in-out infinite; }
+.ily-rise { animation: ily-rise .55s cubic-bezier(.2,.9,.3,1.2) both; }
+.ily-spin-slow { animation: ily-spin-slow 40s linear infinite; }
+.ily-sway { animation: ily-sway 3.4s ease-in-out infinite; transform-origin: bottom center; }
+.ily-glow { animation: ily-glow 2.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ily-beat, .ily-float, .ily-twinkle, .ily-rise, .ily-spin-slow, .ily-sway, .ily-glow, .ily-petal-fall, .ily-orbit, .ily-star-streak, .ily-travel-flash, .ily-narration {
+    animation: none !important;
+  }
+  * { transition-duration: 0.01ms !important; }
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE progress ADD COLUMN approach_step INTEGER NOT NULL DEFAULT 0;

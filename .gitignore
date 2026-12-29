@@ -1,0 +1,11 @@
+app.db
+app.db-shm
+app.db-wal
+blobs/
+node_modules/
+audits/
+client/dist/
+server/dist/
+*.tsbuildinfo*
+.space-build/
+server/src/photos-data.ts

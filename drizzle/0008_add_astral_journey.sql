@@ -1,0 +1,9 @@
+CREATE TABLE astral_journey (
+  id INTEGER PRIMARY KEY,
+  step INTEGER NOT NULL DEFAULT 0,
+  fork TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  reward TEXT NOT NULL DEFAULT '',
+  revisited TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL
+);
