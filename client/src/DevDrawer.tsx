@@ -3,8 +3,6 @@ import { bytesToBase64 } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
-
-const FIELDS = actionFields<typeof Actions>();
 import {
   ALL_FRAGMENT_IDS, BEATS, COUPONS, HEARTBEAT_PUZZLE_TAPS, LOCATIONS, MEMORIES, QUESTIONS,
 } from "./content";
@@ -15,32 +13,77 @@ import {
   roomBackCorners, roomNearCorners, type DevParams,
 } from "./Intro";
 import {
-  APPROACH_FOCUS_MODEL, APPROACH_TARGET_AWARDS, APPROACH_TARGET_RINGS,
-  approachAwardForDistance, approachTargetDiameterPx, normalizeApproachProgress,
+  APPROACH_FOCUS_MODEL, APPROACH_KEYBOARD_AWARD, APPROACH_OLD_RING_AWARDS,
+  APPROACH_TARGET_AWARDS, APPROACH_TARGET_RINGS,
+  approachAwardForDistance, approachAwardWithBonuses, approachBonus,
+  approachExpectedAward, approachReferenceRun, approachSustainedAverages,
+  expectedBouncePercent, softCeilingPercent, streakMilestoneMultiplier,
+  approachTargetDiameterPx, normalizeApproachProgress,
   type ApproachTelemetry,
 } from "./approachTarget";
 import {
-  COMBO_GRACE_SECONDS, COMBO_PULSE_WEIGHTS, advanceComboDecay,
-  comboColourAt, comboDecayRatePp, comboPulseOffset, comboSegmentPercents,
-  createTapComboEngine,
+  COMBO_GRACE_SECONDS, COMBO_PULSE_WEIGHTS, RIPPLE_HOLD_SHIMMER_PASSES,
+  advanceComboDecay, comboColourAt, comboDecayRatePp, comboPulseOffset,
+  comboSegmentPercents, createTapComboEngine, iridescentSheenHue,
+  rippleHoldShimmerPass,
   COMBO_PALETTE, type TapComboApi,
 } from "./TapCombo";
 import {
-  DESTINATIONS, STAGE_2_AUDIT, STAGE_3_AUDIT, STAGE_4_AUDIT, STAGE_5_AUDIT, STAGE_ORDER, destinationTitle,
-  type ProgDestination, type ProgressionRecord,
+  DESTINATIONS, STAGE_2_AUDIT, STAGE_3_AUDIT, STAGE_4_AUDIT, STAGE_5_AUDIT, STAGE_ORDER,
+  type ProgDestination,
 } from "./progression";
-import { OpeningNarrationList } from "./ProgressionPanel";
+import { OpeningNarrationList } from "./OpeningNarrationList";
+import { StoryManager } from "./StoryNarration";
 import {
-  NavigationPanel, navigationStatusFor,
-  type NavigationMode, type NavigationSelection,
+  LENS_COST, UPGRADE_BRANCHES, UPGRADE_COSTS, emptyUpgradeTiers,
+  normalizeUpgradeTiers,
+  shimmerCreditHundredths, upgradeEffects, upgradePacing,
+} from "../../server/src/upgrades";
+import {
+  STORY_STAGES, buildStoryExport, resolveStoryCue,
+} from "../../server/src/story";
+import {
+  RAINFOREST_TOTAL, WONDERLAND_TOTAL, fireflyPosition,
+  rainforestSegment, wonderlandSegment,
+} from "./Rainforest";
+import {
+  WONDERLAND_DPR_CAP, WONDERLAND_RENDERER,
+  wonderlandMorph, wonderlandPalette, wonderlandRingPoint,
+  wonderlandStreak,
+} from "./Wonderland";
+import { NavigationDrawer } from "./NavigationDrawer";
+import {
+  FpsBenchmarkPanel, frameStats, type FpsBenchUi,
+} from "./FpsBenchmark";
+import { LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT } from "./Upgrades";
+import {
+  navigationStatusFor, type NavigationSelection,
 } from "./NavigationPanel";
 import {
-  OPENING_NARRATION_SETS, OPENING_NARRATION_THRESHOLDS,
-  openingNarrationCueForStep, openingNarrationSetForDeaths,
-  scaledOpeningNarrationThresholds,
-} from "./openingNarration";
+  OPENING_NARRATION_PHASES, OPENING_NARRATION_SETS, OPENING_NARRATION_THRESHOLDS,
+  openingNarrationCueForStep, openingNarrationPhaseCounts,
+  openingNarrationSetForDeaths, scaledOpeningNarrationThresholds,
+} from "../../server/src/openingNarration";
 import { approachDecayRows, approachDropRate } from "./approachDecay";
-import { ConnectorPlayer } from "./ConnectorPlayer";
+import {
+  APPROACH_TOTAL_CLICKS, BALL_GONE_TAPS, BALL_HOOP_AWARD,
+  BALL_ORBIT_STEP_RADIANS, advanceBouncyDotOrbit,
+  BALL_HOOP_COUNT, BALL_HOOP_SHRINK_PER_CYCLE,
+  BALL_HOOP_START_WIDTH_FRACTION, BALL_HOOP_TAPS_TO_APPEAR,
+  BALL_THROW_DOT_AWARD,
+  BOUNCY_DOT_FULL_GROWTH_CLICK, BOUNCY_DOT_GROWTH_AT_JUMP,
+  BOUNCY_DOT_JUMPING_GROWTH_RATE, BOUNCY_DOT_MERGED_CLICK, BOUNCY_DOT_RETURN_CLICK,
+  BOUNCY_DOT_START_CLICK, BOUNCY_DOT_START_RADIUS_PX,
+  RED_DOT_PRELUDE_CLICKS, ballHoopScale, ballHoops, bouncyDotBounds,
+  bouncyDotColour, bouncyDotDepthScale, bouncyDotGrowth,
+  bouncyDotPerspectiveRadius, bouncyDotPerspectiveTimeScale,
+  bouncyDotPhase, bouncyDotProject, bouncyDotProjectFactor,
+  bouncyDotRadius, bouncyDotUnproject, bouncyDotZScale,
+  bouncyDotTapReaction, createBouncyDot, grabBouncyDot,
+  hintBouncyDot, moveHeldBouncyDot, rainbowRippleHue,
+  resetBouncyDotOrbit,
+  stagingFraction, stepBouncyDot, tapBouncyDot, throwBouncyDot
+} from "./bouncyDot";
 import {
   BLOOD_HINT_SLOTS, BloodHints, BloodSymbolSvg, LONG_PRESS_CUE_MS,
   bloodClarityTier, bloodHintCount, blurAlternation, forcepsMarkerStates,
@@ -49,6 +92,7 @@ import {
 import {
   ASTRAL_BRANCH_TAPS, ASTRAL_FORK_STEP, ASTRAL_HOUSE_STEP, ASTRAL_SEGMENTS,
   ASTRAL_TOTAL_TAPS, astralBranchMinimum, astralDecoyPositions,
+  astralLitSigns, astralSignStacks, astralSpecialStarKind,
   astralTargetPosition, branchPosition, mergeAstralJourney,
   normalizeAstralJourney, segmentForStep,
 } from "./astralJourney";
@@ -57,14 +101,50 @@ import {
   normalizeHouseState,
 } from "./HouseJourney";
 import {
-  PASSIVE_ARC_HALF_ANGLE_RAD, PASSIVE_SPARKLE_MOTION,
-  SPARKLE_SPAWN_RADIUS_MAX_PX, SPARKLE_SPAWN_RADIUS_MIN_PX,
-  TAP_ARC_HALF_ANGLE_RAD, advanceSparkleSustain, emptySparkleSustain,
-  flashProbability, passiveEmissionCount, passiveExpectedPerBeat,
-  ringHoleAt, rippleMaxRadiusPx, rippleReachesTarget,
+  PARTICLE_CAP, PASSIVE_ARC_HALF_ANGLE_RAD, PASSIVE_SHIMMER_ALPHA,
+  RING_CYCLE_FRACTION, RING_GAP_COUNT, RING_GAP_FRACTION,
+  RING_OPEN_FRACTION,
+  RING_SOLID_FRACTION,
+  PASSIVE_SHIMMER_SIZE_MIN, PASSIVE_SHIMMER_SIZE_SPAN,
+  PASSIVE_SPARKLE_MOTION, RIPPLE_CROWD_FULL_COUNT,
+  RIPPLE_FROZEN_MAX, RIPPLE_HOLD_MAX_MS,
+  RIPPLE_LINE_WIDTH_END_PX, RIPPLE_LINE_WIDTH_START_PX,
+  RIPPLE_MERGE_WINDOW_MS, RIPPLE_SPEED_PX_PER_SEC,
+  RIPPLE_STREAK_FULL_CHARGE, SPARKLE_SPAWN_RADIUS_MAX_PX,
+  SPARKLE_SPAWN_RADIUS_MIN_PX, TAP_ARC_HALF_ANGLE_RAD,
+  TAP_SHIMMER_ALPHA, TAP_SHIMMER_SIZE_MIN, TAP_SHIMMER_SIZE_SPAN,
+  SHIMMER_FLOW_BOB_MAX_PX, SHIMMER_FLOW_CURRENT_MAX_PX_PER_SEC,
+  SHIMMER_FLOW_SWAY_MAX_PX, SHIMMER_FLOW_UPDRAFT_PX_PER_SEC,
+  SHIMMER_SPEED_MULTIPLIER,
+  PRISM_SHARD_APPEAR_CHANCE_PER_TAP, PRISM_SHARD_FACETS,
+  PRISM_SHARD_HUE_SPREAD, PRISM_SHARD_LIFE_SEC,
+  SHIMMER_JOINT_COUNT, SHIMMER_JOINT_LINE_SCALE,
+  advanceSparkleSustain, comboFilledPathFraction,
+  emptySparkleSustain, flashProbability,
+  makePrismShardShape, makeShimmerShape, prismShardAppearsOnTap,
+  samplePrismShardSpawn,
+  passiveEmissionCount, passiveExpectedPerBeat,
+  ringHoleAt, rippleCrowdStyle, rippleFrozenCount,
+  rippleFrozenScoringCount,
+  rippleHoldWindowMs, rippleMaxRadiusPx, rippleRayStride,
+  rippleMergesWithPrevious, rippleReachesTarget, rippleStreakStyle,
+  rippleWavefrontPoint, rotateShimmerPoint, sampleRippleWavefront,
+  sampleRippleWavefrontInto,
+  sampleShimmerSpin, shimmerFacetLight, shimmerFlowInto,
+  shimmerLightFromRotatedNormal, shimmerRotationMatrix,
+  shimmerSpreadDriftPxPerSec, shimmerSpreadTargetX,
+  shimmerStreamDelaySec, shimmerTravelLifeSec, traceRippleWavefront,
   sampleVisualSpawn, sparkleSustainMultipliers, tapBurstModel,
   tapsPerSecond,
 } from "./approachParticles";
+import {
+  ASTRAL_COMET_LIFE_SEC, ASTRAL_COMET_PERIOD_SEC, ASTRAL_DUST_COUNT,
+  astralBurstModel, astralCometState, astralDustMote,
+  astralParticlePosition, astralPulsarStrength, astralRingState,
+  makeAstralBurst, makeAstralRings,
+} from "./astralFx";
+
+const FIELDS = actionFields<typeof Actions>();
 
 type State = ApiResponse<typeof api, "getState">;
 type JournalEntry = ApiResponse<typeof api, "getJournal">["entries"][number];
@@ -116,12 +196,13 @@ export interface DevDrawerProps {
   screenshotMode: boolean;
   setScreenshotMode: (on: boolean) => void;
   tapCombo: TapComboApi;
+  fpsBenchUi: FpsBenchUi;
 }
 
 const SCENES: { id: string; label: string; icon: string; group: string }[] = [
-  ["circle", "Tiny circle", "●", "Opening"], ["orb", "Orb depth", "◐", "Opening"],
-  ["room", "Room lines", "⌂", "Opening"], ["clear-heart", "Clear heart dwell progress 209–250", "♥", "Opening"],
-  ["mid-pitch", "Lay-down progress 251–270", "♥", "Opening"], ["laid-down", "Laid-down progress 271–280", "♥", "Opening"], ["ily", "Top-down ILY", "ILY", "Opening"],
+  ["circle", "Tiny circle / bouncy red dot", "●", "Opening"], ["orb", "Orb depth", "◐", "Opening"],
+  ["room", "Room lines", "⌂", "Opening"], ["clear-heart", "Clear heart dwell progress 269–310", "♥", "Opening"],
+  ["mid-pitch", "Lay-down progress 331–350", "♥", "Opening"], ["laid-down", "Laid-down progress 351–360", "♥", "Opening"], ["ily", "Top-down ILY", "ILY", "Opening"],
   ["explosion", "Psychedelic explosion", "✺", "Opening"], ["white", "Solid white", "□", "Opening"],
   ["really", "I really do", "✎", "Opening"], ["surgery-fade", "Noisy surgery fade", "≋", "Surgery"],
   ["surgery-scalpel", "Surgery: scalpel", "🔪", "Surgery"], ["surgery-trace", "Surgery: trace", "〰", "Surgery"],
@@ -137,6 +218,7 @@ const SCENES: { id: string; label: string; icon: string; group: string }[] = [
   ["house-penrose", "Kafka: Penrose Stairs", "△", "House"], ["house-transform", "Kafka: Transform Room", "⟳", "House"],
   ["house-loop", "Kafka: Same Room Again", "↺", "House"], ["lab", "Lab · Shrink Ray", "🔬", "House"],
   ["terrarium", "Terrarium Rainforest", "🌿", "House"],
+  ["wonderland", "Wonderland (psychedelic tapper)", "🐇", "House"],
   ["house", "Tiny house interior", "⌂", "House"], ["garden", "Brain-flower garden", "🧠", "House"], ["lungs", "Ocean lungs", "🫁", "House"],
   ["eyes", "Kaleidoscope eyes", "👁", "House"], ["stomach", "Stomach butterflies", "🦋", "House"],
   ["reef", "Reef", "🪸", "House"], ["memories", "Memory constellation", "✦", "House"],
@@ -144,10 +226,10 @@ const SCENES: { id: string; label: string; icon: string; group: string }[] = [
 ].map(([id, label, icon, group]) => ({ id: id!, label: label!, icon: icon!, group: group! }));
 
 type DevView =
-  | "overview" | "navigation-overview" | "navigation-graph" | "navigation-terminology" | "navigation-generate"
-  | "destination" | "scene" | "record" | "surgery" | "planned"
-  | "content-messages" | "content-questions" | "content-coupons" | "content-media"
-  | "state" | "data" | "audiovisual" | "logs" | "tests";
+  | "overview" | "navigation"
+  | "destination" | "scene" | "surgery"
+  | "content-messages" | "content-questions" | "content-coupons" | "content-media" | "content-story"
+  | "state" | "data" | "audiovisual" | "logs" | "tests" | "fps";
 
 interface NavNode {
   id: string;
@@ -159,8 +241,6 @@ interface NavNode {
   loc?: string;
   destId?: string;
   sceneId?: string;
-  recordKey?: string;
-  planned?: boolean;
   children?: NavNode[];
 }
 
@@ -181,91 +261,55 @@ const LOC_SCENE: Record<string, string> = {
 };
 
 /**
- * Navigation first: Area → Stage → Destination → Scene → Beat, with
- * Routes, Connector Scenes and Crossroads between Destinations.
- * The sidebar lists ALL Destinations grouped by Area → Stage, plus
- * generated Connector Scenes/Crossroads in route order; the bottom
- * drawer shows the shared NavigationPanel — the same surface as the
- * NAV drawer — synced with this tree. Surgery is one nested puzzle
+ * Navigation (runtime only): the NAV drawer lives in this Dev
+ * menu and supersedes the Dev drawer's former Navigation
+ * version. The sidebar lists built Destinations grouped by
+ * Area → Stage plus the Puzzles jump group; selecting one shows
+ * the NavigationDrawer journey in the bottom drawer, synced
+ * with this tree. Planning/authoring/tracking (taxonomy tree,
+ * graph/authoring, generator, custom Routes, puzzle requests,
+ * terminology/overview, stage audits, planned content such as
+ * Spine Zone, refinement editor) belongs to ILY Atlas and was
+ * removed from ILY on 2026-12-29. Surgery is one nested puzzle
  * Scene group, never a top-level section.
  */
-function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; fromDestination: string; toDestination: string; status: string }[] = []): NavNode[] {
+function buildNavTree(): NavNode[] {
   const areas: NavNode[] = [];
-  for (const dest of DESTINATIONS) {
+  for (const dest of DESTINATIONS.filter((d) => !d.planned)) {
     let area = areas.find((a) => a.label === `Area · ${dest.area}`);
     if (!area) {
-      area = { id: `area:${dest.area}`, label: `Area · ${dest.area}`, view: "navigation-overview", children: [] };
+      area = { id: `area:${dest.area}`, label: `Area · ${dest.area}`, view: "navigation", children: [] };
       areas.push(area);
     }
     let stage = area.children!.find((a) => a.label === `Stage · ${dest.stage}`);
     if (!stage) {
-      stage = { id: `stage:${dest.area}:${dest.stage}`, label: `Stage · ${dest.stage}`, view: "navigation-overview", children: [] };
+      stage = { id: `stage:${dest.area}:${dest.stage}`, label: `Stage · ${dest.stage}`, view: "navigation", children: [] };
       area.children!.push(stage);
     }
     stage.children!.push({
       id: `dest:${dest.id}`, label: dest.title, view: "destination",
-      destId: dest.id, loc: dest.loc, planned: dest.planned,
-      scene: dest.planned ? undefined : dest.scenes[0]?.jump,
-      children: dest.scenes.map((scene) => ({
+      destId: dest.id, loc: dest.loc,
+      scene: dest.scenes[0]?.jump,
+      children: dest.scenes.filter((scene) => !scene.planned).map((scene) => ({
         id: `scene:${dest.id}:${scene.id}`, label: scene.title, view: "scene" as DevView,
-        destId: dest.id, sceneId: scene.id, scene: scene.planned ? undefined : scene.jump,
-        planned: scene.planned,
+        destId: dest.id, sceneId: scene.id, scene: scene.jump,
       })),
     });
   }
-  const generated = records
-    .filter((r) => r.kind === "connector" || r.kind === "crossroad")
-    .sort((a, b) => a.sortOrder - b.sortOrder);
-  const puzzleRequests = records
-    .filter((r) => r.kind === "puzzle")
-    .sort((a, b) => a.sortOrder - b.sortOrder);
   return [
     { id: "overview", label: "Overview", view: "overview" },
     {
-      id: "navigation", label: "Navigation", view: "navigation-overview",
+      id: "navigation", label: "Navigation", view: "navigation",
       children: [
-        { id: "navigation-graph", label: "Graph (authoring)", view: "navigation-graph" },
-        { id: "navigation-terminology", label: "Terminology: Area→Stage→Destination→Scene→Beat", view: "navigation-terminology" },
-        { id: "navigation-generate", label: "Generate Scenes between Destinations", view: "navigation-generate" },
         ...areas,
         {
-          id: "connectors", label: "Connector Scenes & Crossroads (route order)", view: "navigation-generate",
-          children: generated.length
-            ? generated.map((r) => ({
-              id: `record:${r.ckey}`,
-              label: `${r.kind === "crossroad" ? "Crossroad" : "Connector"} · ${r.title}`,
-              view: "record" as DevView, recordKey: r.ckey,
-            }))
-            : [{ id: "connectors-empty", label: "None generated yet — generate between two Destinations", view: "navigation-generate" as DevView }],
-        },
-        {
-          id: "routes", label: "Routes (custom edges)", view: "navigation-graph",
-          children: routes.length
-            ? routes.map((r) => ({
-              id: `route:${r.ckey}`,
-              label: `Route · ${destinationTitle(r.fromDestination)} → ${destinationTitle(r.toDestination)} (${r.status})`,
-              view: "navigation-graph" as DevView,
-            }))
-            : [{ id: "routes-empty", label: "No custom Routes yet — Add Route on the graph", view: "navigation-graph" as DevView }],
-        },
-        {
-          id: "puzzle-requests", label: "Requested Puzzle Scenes", view: "navigation-graph",
-          children: puzzleRequests.length
-            ? puzzleRequests.map((r) => ({
-              id: `record:${r.ckey}`,
-              label: `★ ${r.title} (${r.status})`,
-              view: "record" as DevView, recordKey: r.ckey,
-            }))
-            : [{ id: "puzzle-requests-empty", label: "None requested yet — Request Puzzle on the graph", view: "navigation-graph" as DevView }],
-        },
-        {
-          id: "puzzles", label: "Puzzles", view: "navigation-overview",
+          id: "puzzles", label: "Puzzles", view: "navigation",
           children: [
             {
               id: "puzzle-surgery", label: "Surgery puzzle (Scenes)", view: "surgery",
               children: surgerySteps.map((id) => sceneNode(id, "puzzle")),
             },
-            { id: "puzzle-astral", label: "Astral journey (160 taps + fork)", view: "scene", destId: "astral-plane", sceneId: "astral-drift", scene: "astral" },
+            { id: "puzzle-astral", label: "Astral journey (160 progress + fork)", view: "scene", destId: "astral-plane", sceneId: "astral-drift", scene: "astral" },
             sceneNode("garden", "puzzle", "Brain-flower memory"),
             sceneNode("eyes", "puzzle", "Kaleidoscope alignment"),
             sceneNode("lungs", "puzzle", "Breathing"),
@@ -273,7 +317,6 @@ function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; from
             { id: "puzzle-fragments", label: "Photo fragments", view: "state" },
             { id: "puzzle-questionnaires", label: "Questionnaires", view: "content-questions" },
             sceneNode("coupons", "puzzle", "Coupons"),
-            { id: "puzzle-planned", label: "Planned puzzles", view: "planned", planned: true },
           ],
         },
       ],
@@ -285,6 +328,7 @@ function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; from
         { id: "content-questions", label: "Questions", view: "content-questions" },
         { id: "content-coupons", label: "Coupons", view: "content-coupons" },
         { id: "content-media", label: "Photos / media", view: "content-media" },
+        { id: "content-story", label: "Story / narration", view: "content-story" },
       ],
     },
     {
@@ -297,18 +341,18 @@ function buildNavTree(records: ProgressionRecord[], routes: { ckey: string; from
     { id: "audiovisual", label: "Audio & Visual", view: "audiovisual" },
     { id: "logs", label: "Logs", view: "logs" },
     { id: "tests", label: "Tests", view: "tests" },
+    { id: "fps-benchmark", label: "FPS benchmark", view: "fps" },
   ];
 }
 
 const VIEW_NODE: Record<string, string> = {
-  overview: "overview", "navigation-overview": "navigation",
-  "navigation-graph": "navigation-graph",
-  "navigation-terminology": "navigation-terminology",
-  "navigation-generate": "navigation-generate",
+  overview: "overview", navigation: "navigation",
   surgery: "puzzle-surgery",
   "content-messages": "content-messages", "content-questions": "content-questions",
   "content-coupons": "content-coupons", "content-media": "content-media",
+  "content-story": "content-story",
   state: "state", data: "data", audiovisual: "audiovisual", logs: "logs", tests: "tests",
+  fps: "fps-benchmark",
 };
 
 function findNode(
@@ -367,56 +411,49 @@ const btn = "rounded-full bg-white/[0.07] px-3 py-2 text-xs font-semibold text-p
 const btnPink = "rounded-full bg-[#ff2e88] px-3 py-2 text-xs font-bold text-white active:scale-95 transition";
 const inputCls = "w-full rounded-xl border border-pink-300/25 bg-black/50 px-3 py-2 text-sm text-pink-50 outline-none focus:border-pink-400";
 
-/** Sidebar node → shared NavigationPanel mode/selection, when the
- *  node belongs to the Navigation section. Surgery/planned keep
- *  their own Dev views and return null. */
-function navigationSyncForNode(
+/** Sidebar node → NavigationDrawer selection, when the node
+ *  belongs to the Navigation section. Surgery keeps its own
+ *  Dev view and returns undefined (selection untouched). */
+function navigationSelectionForNode(
   node: NavNode,
-): { mode: NavigationMode; selection?: NavigationSelection } | null {
+): NavigationSelection | undefined {
   switch (node.view) {
-    case "navigation-graph": return { mode: "graph" };
-    case "navigation-overview":
-    case "navigation-terminology": return { mode: "overview" };
-    case "navigation-generate": return { mode: "generate" };
+    case "navigation":
+      return node.id === "navigation" ? null : undefined;
     case "destination":
       return node.destId
-        ? { mode: "journey", selection: { kind: "destination", destId: node.destId } }
-        : { mode: "journey", selection: null };
+        ? { kind: "destination", destId: node.destId }
+        : null;
     case "scene":
       return node.destId && node.sceneId
-        ? { mode: "journey", selection: { kind: "scene", destId: node.destId, sceneId: node.sceneId } }
-        : { mode: "journey", selection: null };
-    case "record":
-      return node.recordKey
-        ? { mode: "journey", selection: { kind: "record", ckey: node.recordKey } }
-        : { mode: "journey", selection: null };
-    default: return null;
+        ? { kind: "scene", destId: node.destId, sceneId: node.sceneId }
+        : undefined;
+    default: return undefined;
   }
 }
 
 export function DevDrawer(props: DevDrawerProps) {
   const { data, open, setOpen } = props;
-  const navTree = buildNavTree(data.progressionScenes ?? [], data.progressionRoutes ?? []);
-  const [previewRecord, setPreviewRecord] = useState<ProgressionRecord | null>(null);
+  const navTree = buildNavTree();
   const [navState, setNavState] = useState<{ selected: string; expanded: string[] }>(() => {
     const fallback = { selected: "navigation", expanded: ["navigation"] };
     try {
       const raw = window.localStorage.getItem("ily-dev-nav");
       if (!raw) return fallback;
       const parsed = JSON.parse(raw) as { selected?: unknown; expanded?: unknown };
-      // The old Dev Progression section is Navigation now: migrate
-      // persisted selections/expansions from its ids to the new ones.
-      const migrateId = (id: string) => id
-        .replace(/^progression-map$/, "navigation-graph")
-        .replace(/^progression-terminology$/, "navigation-terminology")
-        .replace(/^progression-generate$/, "navigation-generate")
-        .replace(/^progression$/, "navigation")
-        .replace(/^journey.*$/, "navigation").replace(/^locations$/, "navigation");
+      // Migrate persisted selections/expansions: old Progression
+      // ids and the Atlas-bound Navigation items (graph,
+      // terminology, generate, connectors, routes, puzzle
+      // requests, planned, saved-record nodes) land on Navigation.
+      const migrateId = (id: string) =>
+        /^(progression|navigation-|connectors|routes|puzzle-requests|puzzle-planned|record:|dest:spine|scene:spine|journey|locations)/.test(id)
+          ? "navigation"
+          : id;
       const migrated = typeof parsed.selected === "string"
         ? migrateId(parsed.selected)
         : fallback.selected;
       return {
-        selected: findNode(buildNavTree(data.progressionScenes ?? [], data.progressionRoutes ?? []), migrated)
+        selected: findNode(buildNavTree(), migrated)
           ? migrated : fallback.selected,
         expanded: Array.isArray(parsed.expanded)
           ? parsed.expanded
@@ -433,14 +470,11 @@ export function DevDrawer(props: DevDrawerProps) {
   const found = findNode(navTree, navState.selected) ?? findNode(navTree, "navigation")!;
   const selectedNode = found.node;
   const view = selectedNode.view;
-  // Shared NavigationPanel state, lifted here so it survives leaving
+  // NavigationDrawer selection, lifted here so it survives leaving
   // and returning to the Navigation section; seeded from the
   // persisted sidebar selection.
-  const [navMode, setNavMode] = useState<NavigationMode>(
-    () => navigationSyncForNode(selectedNode)?.mode ?? "journey",
-  );
   const [navSelection, setNavSelection] = useState<NavigationSelection>(
-    () => navigationSyncForNode(selectedNode)?.selection ?? null,
+    () => navigationSelectionForNode(selectedNode) ?? null,
   );
   const toggleExpanded = (id: string) =>
     setNavState((prev) => ({
@@ -589,37 +623,19 @@ export function DevDrawer(props: DevDrawerProps) {
         ...hit.path.filter((n) => n.children).map((n) => n.id),
       ])],
     }));
-    const sync = navigationSyncForNode(hit.node);
-    if (sync) {
-      setNavMode(sync.mode);
-      if (sync.selection !== undefined) setNavSelection(sync.selection);
-    }
+    const syncSelection = navigationSelectionForNode(hit.node);
+    if (syncSelection !== undefined) setNavSelection(syncSelection);
     if (!preview) return;
     if (hit.node.scene) jump(hit.node.scene);
     else if (hit.node.view === "surgery") jump("surgery-fade");
   };
-  /** Selection made inside the NavigationPanel highlights the same
-   *  node in the sidebar tree (no jump — the panel already shows it). */
+  /** Selection made inside the NavigationDrawer highlights the same
+   *  node in the sidebar tree (no jump — the drawer already shows it). */
   const syncSidebarToSelection = (selection: NavigationSelection) => {
     const id = selection === null ? "navigation"
       : selection.kind === "destination" ? `dest:${selection.destId}`
       : selection.kind === "scene" ? `scene:${selection.destId}:${selection.sceneId}`
       : `record:${selection.ckey}`;
-    const hit = findNode(navTree, id);
-    if (!hit) return;
-    setNavState((prev) => ({
-      selected: id,
-      expanded: [...new Set([
-        ...prev.expanded,
-        ...hit.path.filter((n) => n.children).map((n) => n.id),
-      ])],
-    }));
-  };
-  const syncSidebarToModeTab = (mode: NavigationMode) => {
-    if ((mode === "journey" || mode === "tree") && navSelection) return;
-    const id = mode === "graph" ? "navigation-graph"
-      : mode === "generate" ? "navigation-generate"
-      : "navigation";
     const hit = findNode(navTree, id);
     if (!hit) return;
     setNavState((prev) => ({
@@ -673,11 +689,11 @@ export function DevDrawer(props: DevDrawerProps) {
     const check = (name: string, pass: boolean, detail: string) => results.push({ name, pass, detail });
     {
       const rows = approachDecayRows(
-        (reset) => openingNarrationSetForDeaths(reset).lines.length, 280,
+        (reset) => openingNarrationSetForDeaths(reset).lines.length, 360,
       );
       const expectedClicks = [
-        280, 196, 155, 129, 111, 97, 85, 76, 68, 61, 54,
-        49, 44, 39, 35, 32, 29, 26, 23, 21, 19,
+        360, 252, 199, 166, 143, 124, 110, 98, 87, 78, 70,
+        63, 56, 51, 46, 41, 37, 33, 30, 27, 24,
       ];
       // Triple-30 drop rates: d(1)=30%, d(r)=d(r−1)×(1−30%×0.7^(r−2)).
       const expectedDrops = [
@@ -689,16 +705,16 @@ export function DevDrawer(props: DevDrawerProps) {
         9.94887554231415, 9.944015277049044,
       ];
       const expectedDeltas = [
-        0, -84, -41, -26, -18, -14, -12, -9, -8, -7, -7,
-        -5, -5, -5, -4, -3, -3, -3, -3, -2, -2,
+        0, -108, -53, -33, -23, -19, -14, -12, -11, -9, -8,
+        -7, -7, -5, -5, -5, -4, -4, -3, -3, -3,
       ];
       const expectedMessages = [
         24, 23, 22, 21, 20, 19, 18, 17, 16, 15, 14,
         13, 12, 11, 10, 9, 8, 7, 6, 5, 4,
       ];
       const expectedCumClicks = [
-        null, 196, 351, 480, 591, 688, 773, 849, 917, 978, 1032,
-        1081, 1125, 1164, 1199, 1231, 1260, 1286, 1309, 1330, 1349,
+        null, 252, 451, 617, 760, 884, 994, 1092, 1179, 1257, 1327,
+        1390, 1446, 1497, 1543, 1584, 1621, 1654, 1684, 1711, 1735,
       ];
       const expectedCumMessages = [
         null, 23, 45, 66, 86, 105, 123, 140, 156, 171, 185,
@@ -706,7 +722,7 @@ export function DevDrawer(props: DevDrawerProps) {
       ];
       const row19 = rows[19]!;
       const row20 = rows[20]!;
-      check("Triple 30 + decay A: progress, messages, cumulative 5.00",
+      check("Triple 30 + decay A: 360 progress, messages, cumulative ≈6.43",
         rows.length === 21 &&
           JSON.stringify(rows.map((r) => r.clicks)) === JSON.stringify(expectedClicks) &&
           rows.every((r, i) => Math.abs(r.dropPercent - expectedDrops[i]!) < 1e-9) &&
@@ -723,18 +739,17 @@ export function DevDrawer(props: DevDrawerProps) {
           Math.abs(approachDropRate(2) - 0.21) < 1e-12 &&
           Math.abs(approachDropRate(3) - 0.1659) < 1e-12 &&
           Math.abs(approachDropRate(20) - expectedDrops[20]! / 100) < 1e-12 &&
-          // Reset 19 cumulative is exactly 5.00; Reset 20 only rounds to it.
-          row19.cumulativeClicks === 1330 && row19.cumulativeMessages === 266 &&
-          row19.cumulativeClicksPerMessage === 5 &&
-          row20.cumulativeClicks === 1349 && row20.cumulativeMessages === 270 &&
-          Math.abs(row20.cumulativeClicksPerMessage! - 1349 / 270) < 1e-12 &&
-          row20.cumulativeClicksPerMessage!.toFixed(2) === "5.00" &&
-          row20.cumulativeClicksPerMessage !== 5 &&
+          // Lengthened red-dot sequence spaces messages over
+          // more taps: cumulative ≈6.07 progress/message.
+          row19.cumulativeClicks === 1711 && row19.cumulativeMessages === 266 &&
+          Math.abs(row19.cumulativeClicksPerMessage! - 1711 / 266) < 1e-12 &&
+          row20.cumulativeClicks === 1735 && row20.cumulativeMessages === 270 &&
+          Math.abs(row20.cumulativeClicksPerMessage! - 1735 / 270) < 1e-12 &&
           // Formula continues past Reset 20, no click floor restored.
-          requiredForDeaths(21, 280) === 17 &&
-          requiredForDeaths(25, 280) === 11 &&
-          requiredForDeaths(30, 280) < requiredForDeaths(25, 280),
-        `Triple 30: d(1)=30%, d(r)=d(r−1)×(1−30%×0.7^(r−2)), required progress carried unrounded, no floor; decay A drops one message per reset (24→4). Cumulative excludes Original: Reset 19 = 1,330/266 = exactly 5.00; Reset 20 = 1,349/270 = 4.996296…, displayed 5.00 rounded. ` +
+          requiredForDeaths(21, 360) === 22 &&
+          requiredForDeaths(25, 360) === 14 &&
+          requiredForDeaths(30, 360) < requiredForDeaths(25, 360),
+        `Triple 30: d(1)=30%, d(r)=d(r−1)×(1−30%×0.7^(r−2)), required progress carried unrounded, no floor; decay A drops one message per reset (24→4). Base 360 (80-progress bouncy red-dot prelude + 280 staging; start stretched a bit longer). Cumulative excludes Original: Reset 19 = 1,711/266 ≈ 6.43 progress/message; Reset 20 = 1,735/270 ≈ 6.43 — extra taps space the messages out. ` +
           rows.map((r) =>
             `${r.label}: ${r.clicks} clicks, ${r.messages} msgs, ` +
             `${r.clicksPerMessage.toFixed(2)} progress/msg, drop ` +
@@ -743,7 +758,7 @@ export function DevDrawer(props: DevDrawerProps) {
             `${r.cumulativeClicks === null ? "—" : `${r.cumulativeClicks}/${r.cumulativeMessages}=${r.cumulativeClicksPerMessage!.toFixed(2)}`}`,
           ).join(" · ") + ".");
     }
-    check("Opening retime: 280 progress, podium 200, dwell 42, lay-down 20",
+    check("Opening retime: 360 progress (80 prelude + 280 staging), podium staging 200, dwell 42, lay-down 20",
       OPENING_TIMING.totalClicks === 280 &&
         podiumProgress(199 / 280) === 0 && podiumProgress(200 / 280) > 0 &&
         podiumProgress(250 / 280) === 1 &&
@@ -754,13 +769,338 @@ export function DevDrawer(props: DevDrawerProps) {
         orbDistanceFactor(0) === 2 && orbDistanceFactor(1) === 1 &&
         cameraGait(0.5, 140, 0, false).envelope > 0 &&
         cameraGait(1, 280, 0, false).envelope === 0 &&
-        cameraGait(0.5, 140, 0, true).envelope === 0,
-      `Tiny 1–38, orb depth 39–112, clear-orb 113–150, transform 151–208; podium 0 @199, rising @200, full @250; upright dwell 209–250 (42); lay-down 251–270 (20); final 271–280; explosion tap 281st. Orb starts 2× farther, closing by transform end; gait envelope on mid-approach, off laid-down/reduced. Death restarts compress by fraction.`);
+        cameraGait(0.5, 140, 0, true).envelope === 0 &&
+        !("roll" in cameraGait(0.5, 140, 1, false)) &&
+        // Bouncy red-dot prelude: staging held at 0 (second dot
+        // a pixel) through the prelude, old staging after it.
+        APPROACH_TOTAL_CLICKS === 360 && RED_DOT_PRELUDE_CLICKS === 80 &&
+        stagingFraction(0) === 0 &&
+        stagingFraction(80 / 360) === 0 &&
+        Math.abs(stagingFraction(220 / 360) - 0.5) < 1e-9 &&
+        stagingFraction(1) === 1 &&
+        !bouncyDotPhase(0, 360).roaming &&
+        bouncyDotPhase(BOUNCY_DOT_START_CLICK, 360).roaming &&
+        bouncyDotPhase(50, 360).roaming &&
+        bouncyDotPhase(50, 360).secondDotRevealed &&
+        !bouncyDotPhase(BOUNCY_DOT_RETURN_CLICK, 360).roaming &&
+        bouncyDotPhase(BOUNCY_DOT_RETURN_CLICK, 360).returning &&
+        !bouncyDotPhase(BOUNCY_DOT_MERGED_CLICK, 360).present &&
+        // Starts smaller still and red, takes longer to grow,
+        // pops out as the ball later (progress 14, was 6):
+        // 0.9px start radius, still tiny at pop-out, full
+        // size/pink only ~116, ~20px radius on a 390 phone.
+        BOUNCY_DOT_START_CLICK === 14 &&
+        BOUNCY_DOT_START_RADIUS_PX === 0.9 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(0, 360)) === 0.9 &&
+        !bouncyDotPhase(13, 360).roaming &&
+        Math.abs(bouncyDotGrowth(BOUNCY_DOT_START_CLICK) -
+          BOUNCY_DOT_GROWTH_AT_JUMP) < 1e-12 &&
+        BOUNCY_DOT_GROWTH_AT_JUMP === 0.16 &&
+        Math.abs(
+          (bouncyDotGrowth(50) - bouncyDotGrowth(14)) / 36 -
+            BOUNCY_DOT_JUMPING_GROWTH_RATE,
+        ) < 1e-12 &&
+        BOUNCY_DOT_FULL_GROWTH_CLICK > 114 &&
+        BOUNCY_DOT_FULL_GROWTH_CLICK < BOUNCY_DOT_RETURN_CLICK &&
+        bouncyDotGrowth(50) > 0.43 && bouncyDotGrowth(50) < 0.48 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(14, 360)) > 3.5 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(14, 360)) < 5 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(50, 360)) > 9 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(50, 360)) < 11 &&
+        // Perspective: largest at the floor, true size at the
+        // centre line, shrinking as it recedes up/away.
+        bouncyDotDepthScale(844 * 0.82, 844) === 1.14 &&
+        Math.abs(bouncyDotDepthScale(844 * 0.46, 844) - 1) < 1e-9 &&
+        bouncyDotDepthScale(844 * 0.12, 844) === 0.62 &&
+        bouncyDotDepthScale(0, 844) === 0.55 &&
+        bouncyDotPerspectiveRadius(390, 844, bouncyDotPhase(118, 360), 844 * 0.12) <
+          bouncyDotPerspectiveRadius(390, 844, bouncyDotPhase(118, 360), 844 * 0.82) * 0.6 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(118, 360)) > 16 &&
+        bouncyDotRadius(390, 844, bouncyDotPhase(118, 360)) < 24 &&
+        bouncyDotColour(0) === "rgb(220, 38, 38)" &&
+        bouncyDotColour(1) === "rgb(255, 93, 162)" &&
+        bouncyDotColour(0.5) !== bouncyDotColour(0) &&
+        bouncyDotColour(0.5) !== bouncyDotColour(1) &&
+        (() => {
+          // Physics: roaming stays in the bottom half, a tap
+          // makes it flee away from the tap point, a miss hints.
+          const dot = createBouncyDot(390, 844);
+          const r = bouncyDotRadius(390, 844, bouncyDotPhase(50, 360));
+          const bounds = bouncyDotBounds(390, 844, r);
+          let inBounds = true;
+          let enteredBottomHalf = false;
+          let maxSpeed = 0;
+          let xTravel = 0;
+          let prevX = dot.x;
+          const hopHeights = new Set<number>();
+          for (let i = 0; i < 600; i++) {
+            const hopsBefore = dot.hopCount;
+            stepBouncyDot(dot, 1 / 60, 390, 844, r, i / 60,
+              { roaming: true, returning: false, reduced: false });
+            if (dot.hopCount > hopsBefore) {
+              hopHeights.add(Math.round(-dot.vy / 50));
+            }
+            maxSpeed = Math.max(maxSpeed, Math.hypot(dot.vx, dot.vy));
+            xTravel += Math.abs(dot.x - prevX);
+            prevX = dot.x;
+            // The first drop falls from the centre into the
+            // bottom half; bounds bind once it has entered.
+            if (dot.y >= bounds.minY) enteredBottomHalf = true;
+            if ((enteredBottomHalf && dot.y < bounds.minY - 0.01) ||
+                dot.y > bounds.floorY + 0.01 ||
+                dot.x < bounds.minX - 0.01 || dot.x > bounds.maxX + 0.01) {
+              inBounds = false;
+            }
+          }
+          // Fast and erratic untouched: many varied hops in 10s,
+          // real speed, and it covers ground side to side.
+          const erratic = dot.hopCount >= 4 && hopHeights.size >= 3 &&
+            maxSpeed > 650 && xTravel > 1000;
+          const beforeX = dot.x;
+          const flee = tapBouncyDot(dot, dot.x - 20, dot.y + 10, 20);
+          const fledAway = flee.dx > 0 && dot.vx > 0 && dot.vy < 0 &&
+            dot.happyUntil > 20;
+          hintBouncyDot(dot, 21);
+          // Proximity reaction (Dayne): 0 at 3R, normal at 2R,
+          // double on the ball (1R), triple centre 10% (0.1R),
+          // linear between; impulse scales with it and reaction
+          // 0 touches nothing.
+          const reactionAnchors =
+            bouncyDotTapReaction(3 * r, r) === 0 &&
+            bouncyDotTapReaction(4 * r, r) === 0 &&
+            bouncyDotTapReaction(2 * r, r) === 1 &&
+            bouncyDotTapReaction(r, r) === 2 &&
+            bouncyDotTapReaction(0.1 * r, r) === 3 &&
+            bouncyDotTapReaction(0, r) === 3 &&
+            Math.abs(bouncyDotTapReaction(1.5 * r, r) - 1.5) < 1e-9 &&
+            Math.abs(bouncyDotTapReaction(0.55 * r, r) - 2.5) < 1e-9;
+          const probe = createBouncyDot(390, 844);
+          probe.x = 195; probe.y = 600; probe.vx = 0; probe.vy = 0;
+          const normal = tapBouncyDot(probe, probe.x - 2 * r, probe.y, 30,
+            bouncyDotTapReaction(2 * r, r));
+          const normalVx = probe.vx;
+          probe.vx = 0; probe.vy = 0;
+          const centre = tapBouncyDot(probe, probe.x, probe.y, 31,
+            bouncyDotTapReaction(0, r));
+          const centreVy = probe.vy;
+          probe.vx = 111; probe.vy = 222; probe.squash = 0.3;
+          const none = tapBouncyDot(probe, probe.x - 3 * r, probe.y, 32,
+            bouncyDotTapReaction(3 * r, r));
+          const reactionScales = normal.reaction === 1 &&
+            Math.abs(normalVx - 520) < 1e-9 &&
+            centre.reaction === 3 && centreVy === -1920 &&
+            none.reaction === 0 && probe.vx === 111 &&
+            probe.vy === 222 && probe.squash === 0.3;
+          // Grab-and-throw: catch, carry anywhere (incl. above
+          // the midline), fling at the other dot — direct hit
+          // reported once; a slow release just drops; a missed
+          // throw lands back into roaming.
+          const ball = createBouncyDot(390, 844);
+          ball.x = 120; ball.y = 620; ball.dropped = true;
+          grabBouncyDot(ball, 120, 620, 40);
+          moveHeldBouncyDot(ball, 195, 300, 390, 844, r);
+          const heldOk = ball.held && ball.x === 195 && ball.y === 300;
+          stepBouncyDot(ball, 1 / 60, 390, 844, r, 40.1,
+            { roaming: true, returning: false, reduced: false });
+          const heldStill = ball.x === 195 && ball.y === 300;
+          const fling = throwBouncyDot(ball, 0, -1500, 40.2);
+          let throwHits = 0;
+          for (let i = 0; i < 240 && throwHits === 0; i++) {
+            stepBouncyDot(ball, 1 / 60, 390, 844, r, 40.2 + i / 60, {
+              roaming: true, returning: false, reduced: false,
+              throwTarget: { x: 195, y: 844 * 0.46, r: Math.max(26, r * 1.4) },
+              onThrowHit: () => { throwHits += 1; },
+            });
+          }
+          const directHit = throwHits === 1 && !ball.thrown && !ball.held;
+          grabBouncyDot(ball, 100, 620, 50);
+          throwBouncyDot(ball, 30, 10, 50.1);
+          const slowDrop = !ball.thrown && !ball.held;
+          grabBouncyDot(ball, 60, 620, 51);
+          throwBouncyDot(ball, 900, -700, 51.1);
+          let landed = false;
+          for (let i = 0; i < 600; i++) {
+            stepBouncyDot(ball, 1 / 60, 390, 844, r, 51.1 + i / 60, {
+              roaming: true, returning: false, reduced: false,
+              throwTarget: { x: 195, y: 844 * 0.46, r: Math.max(26, r * 1.4) },
+              onThrowHit: () => { throwHits += 1; },
+            });
+            if (!ball.thrown && ball.y >= bounds.minY) landed = true;
+          }
+          const throwOk = heldOk && heldStill && fling === 1500 &&
+            directHit && slowDrop && landed;
+          // Orbit dot (Dayne, no instructions): one counted tap
+          // steps it 10% of a circle (36°), easing toward the
+          // step; ten taps complete exactly one orbit, and a
+          // fresh cycle resets it to the top.
+          const orbitDot = createBouncyDot(390, 844);
+          advanceBouncyDotOrbit(orbitDot);
+          const orbitOneStep =
+            Math.abs(orbitDot.orbitTargetAngle -
+              BALL_ORBIT_STEP_RADIANS) < 1e-12 &&
+            Math.abs(BALL_ORBIT_STEP_RADIANS -
+              Math.PI * 2 / 10) < 1e-12;
+          stepBouncyDot(orbitDot, 1 / 60, 390, 844, r, 55,
+            { roaming: true, returning: false, reduced: false });
+          const orbitEases = orbitDot.orbitAngle > 0 &&
+            orbitDot.orbitAngle < orbitDot.orbitTargetAngle;
+          for (let i = 0; i < 9; i++) advanceBouncyDotOrbit(orbitDot);
+          const orbitFull =
+            Math.abs(orbitDot.orbitTargetAngle - Math.PI * 2) < 1e-12;
+          // One more floating dot per successful tap: ten taps
+          // ring the ball with ten dots.
+          const orbitDotsFull = orbitDot.orbitDotCount === 10;
+          resetBouncyDotOrbit(orbitDot);
+          const orbitOk = orbitOneStep && orbitEases && orbitFull &&
+            orbitDotsFull &&
+            orbitDot.orbitAngle === 0 && orbitDot.orbitTargetAngle === 0 &&
+            orbitDot.orbitDotCount === 0;
+          // Perspective slowdown: a thrown ball high up (small,
+          // far) covers less ground per frame than the same
+          // throw near the floor (large, near).
+          const highBall = createBouncyDot(390, 844);
+          highBall.x = 100; highBall.y = 90; highBall.dropped = true;
+          throwBouncyDot(highBall, 1000, 0, 56);
+          const lowBall = createBouncyDot(390, 844);
+          lowBall.x = 100; lowBall.y = 650; lowBall.dropped = true;
+          throwBouncyDot(lowBall, 1000, 0, 56);
+          stepBouncyDot(highBall, 1 / 60, 390, 844, r, 56.1,
+            { roaming: true, returning: false, reduced: false });
+          stepBouncyDot(lowBall, 1 / 60, 390, 844, r, 56.1,
+            { roaming: true, returning: false, reduced: false });
+          const perspectiveSlowOk =
+            bouncyDotPerspectiveTimeScale(0, 844) === 0.55 &&
+            bouncyDotPerspectiveTimeScale(844 * 0.82, 844) === 1.14 &&
+            highBall.x - 100 < (lowBall.x - 100) * 0.65;
+          // 3D bounce: real depth axis. Mid-depth projection is
+          // identity; front pushes down/out and grows, back
+          // pulls up/in and shrinks; z bounces off back/front
+          // and stays in the room over a long roam; unproject
+          // round-trips a screen point at any depth.
+          const projMid = bouncyDotProject(
+            { x: 120, y: 620, z: 0.5 }, 390, 844);
+          const projFront = bouncyDotProject(
+            { x: 120, y: 620, z: 1 }, 390, 844);
+          const projBack = bouncyDotProject(
+            { x: 120, y: 620, z: 0 }, 390, 844);
+          const roundTrip = bouncyDotUnproject(
+            projFront.x, projFront.y, 1, 390, 844);
+          const depthBall = createBouncyDot(390, 844);
+          depthBall.x = 195; depthBall.y = 620; depthBall.dropped = true;
+          depthBall.z = 0.5; depthBall.vz = 1.1; depthBall.vy = -700;
+          let zMin = 1;
+          let zMax = 0;
+          let zBounces = 0;
+          let prevVz = depthBall.vz;
+          let zInRoom = true;
+          for (let i = 0; i < 1800; i++) {
+            stepBouncyDot(depthBall, 1 / 60, 390, 844, r, 60 + i / 60,
+              { roaming: true, returning: false, reduced: false });
+            if (depthBall.z < 0 || depthBall.z > 1) zInRoom = false;
+            zMin = Math.min(zMin, depthBall.z);
+            zMax = Math.max(zMax, depthBall.z);
+            if (Math.sign(depthBall.vz) !== Math.sign(prevVz) &&
+                Math.abs(depthBall.vz) > 0.05) zBounces += 1;
+            prevVz = depthBall.vz;
+          }
+          const bounce3dOk =
+            bouncyDotProjectFactor(0.5) === 1 &&
+            projMid.x === 120 && projMid.y === 620 &&
+            projFront.y > projMid.y && projFront.x < projMid.x &&
+            projBack.y < projMid.y && projBack.x > projMid.x &&
+            projFront.shadowY > projMid.shadowY &&
+            projBack.shadowY < projMid.shadowY &&
+            bouncyDotZScale(1) > bouncyDotZScale(0.5) &&
+            bouncyDotZScale(0) < bouncyDotZScale(0.5) &&
+            bouncyDotPerspectiveRadius(390, 844, bouncyDotPhase(118, 360), 620, 1) >
+              bouncyDotPerspectiveRadius(390, 844, bouncyDotPhase(118, 360), 620, 0) * 1.5 &&
+            Math.abs(roundTrip.x - 120) < 1e-9 &&
+            Math.abs(roundTrip.y - 620) < 1e-9 &&
+            zInRoom && zMin < 0.15 && zMax > 0.85 && zBounces >= 3;
+          // Hoops (Dayne): bonus extra, not the earner. After
+          // the ball unlocks, 10 ball taps rotate two big hoops
+          // in from off screen — nearly 50% of the width each,
+          // tilted ±18° in front. Through a hoop it glows and
+          // disappears (scored hoops can't score again); both
+          // done, the ball disappears for 20 taps, then repeats with
+          // hoops 20% smaller each cycle. Flat bonus 0.25/hoop,
+          // direct dot hit 0.12, no Shimmer — dot tapping earns.
+          const entering = ballHoops(390, 844, { entrance01: 0, bob: false });
+          const hoops = ballHoops(390, 844, { entrance01: 1, bob: false });
+          const cycle1 = ballHoops(390, 844, { cycle: 1, entrance01: 1, bob: false });
+          const cycle2 = ballHoops(390, 844, { cycle: 2, entrance01: 1, bob: false });
+          const geometryOk = BALL_HOOP_TAPS_TO_APPEAR === 10 &&
+            BALL_HOOP_COUNT === 2 && BALL_GONE_TAPS === 20 &&
+            BALL_HOOP_START_WIDTH_FRACTION === 0.47 &&
+            BALL_HOOP_SHRINK_PER_CYCLE === 0.8 &&
+            hoops.length === 2 &&
+            entering[0]!.x < 0 && entering[1]!.x > 390 &&
+            Math.abs(entering[0]!.rotation) > 2 &&
+            Math.abs(entering[1]!.rotation) > 2 &&
+            Math.abs(hoops[0]!.rx * 2 - 390 * 0.47) < 1e-9 &&
+            Math.abs(hoops[1]!.rx * 2 - 390 * 0.47) < 1e-9 &&
+            hoops.every((h) => h.y < 844 * 0.1 && h.rx > h.ry &&
+              h.y - Math.hypot(h.rx * Math.sin(Math.PI / 10),
+                h.ry * Math.cos(Math.PI / 10)) < 24) &&
+            entering.every((h, i) => h.y < hoops[i]!.y) &&
+            Math.abs(hoops[0]!.rotation + Math.PI / 10) < 1e-9 &&
+            Math.abs(hoops[1]!.rotation - Math.PI / 10) < 1e-9 &&
+            Math.abs(cycle1[0]!.rx - hoops[0]!.rx * 0.8) < 1e-9 &&
+            Math.abs(cycle2[0]!.rx - hoops[0]!.rx * 0.64) < 1e-9 &&
+            Math.abs(ballHoopScale(3) - 0.512) < 1e-9 &&
+            BALL_HOOP_AWARD === 0.25 && BALL_THROW_DOT_AWARD === 0.12 &&
+            BALL_HOOP_AWARD * 2 < 0.66;
+          const throwThrough = (
+            hoopList: typeof hoops, targetX: number, at: number,
+          ) => {
+            let scores = 0;
+            grabBouncyDot(ball, targetX, 620, at);
+            throwBouncyDot(ball, 0, -1900, at + 0.1);
+            for (let i = 0; i < 240 && scores === 0; i++) {
+              stepBouncyDot(ball, 1 / 60, 390, 844,
+                bouncyDotPerspectiveRadius(390, 844, bouncyDotPhase(50, 360), ball.y),
+                at + 0.1 + i / 60, {
+                  roaming: true, returning: false, reduced: false,
+                  hoops: hoopList,
+                  onHoopScore: () => { scores += 1; },
+                  throwTarget: { x: 195, y: 844 * 0.46, r: 26 },
+                  onThrowHit: () => { throwHits += 1; },
+                });
+            }
+            return scores;
+          };
+          const firstScore = throwThrough(hoops, hoops[0]!.x, 60);
+          const scoredHoops = ballHoops(390, 844, {
+            entrance01: 1, bob: false, scoredGlow01: [0.5, null],
+          });
+          const rescored = throwThrough(scoredHoops, hoops[0]!.x, 70);
+          const secondScore = throwThrough(scoredHoops, hoops[1]!.x, 80);
+          const hoopOk = geometryOk && firstScore === 1 &&
+            rescored === 0 && secondScore === 1 && ball.throwScored;
+          return inBounds && erratic && dot.dropped && fledAway &&
+            reactionAnchors && reactionScales && throwOk && hoopOk &&
+            orbitOk && perspectiveSlowOk && bounce3dOk &&
+            dot.hintUntil > 21 && beforeX >= bounds.minX &&
+            rainbowRippleHue(0, 0) === 0 &&
+            rainbowRippleHue(0.5, 0) === 180 &&
+            rainbowRippleHue(0, 0.5) === 180;
+        })(),
+      `Lengthened red dot 0–118: starts smaller still (0.9px radius) and red, takes longer to get bigger and only pops out as the ball at progress ${BOUNCY_DOT_START_CLICK} (was 6, still ~4px radius), pinking gradually with growth, full size/pink ~progress ${Math.round(BOUNCY_DOT_FULL_GROWTH_CLICK)} — a small minimalist flat orb (~20px radius on 390px at full growth, no gradient/gloss/glow/chevrons/heart) bouncing in 3D: a real depth axis (z back wall→front) with its own velocity, bouncing off back/front as hops, floor/wall bounces and taps kick it toward/away from the viewer — projected about the centre vanishing point (mid-depth identity, front pushes down/out and grows x1.22, back pulls up/in and shrinks x0.68, shadow tracking depth, apparent pace scaling with depth; 1800-step sim stays in the room, z spanning back→front with repeated depth bounces) — plus height perspective: largest at the floor (x1.14), true size at the centre line, shrinking to x0.62 high up and x0.55 at the ceiling, so hops shrink as they rise and a high throw recedes — and slows: thrown apparent time scales with the same depth factor (x0.55 at the ceiling, x1.14 at the floor, simulated high vs low throw), reach unchanged — jumping fast and erratically around the bottom half (bounds + hop variety/speed/travel checked over 600 steps), bouncing away from taps with a rainbow ripple (reaction 0 at 3x radius, normal at 2x, double on the ball, triple centre 10%), hint ring at its landing shadow, tapping it advances toward the second dot revealed as a pixel at the centre — and it is a bonus extra interspersed with tapping the dot, never the primary earner: no instruction text anywhere in the approach — a little glowing dot orbits the ball, stepping 10% of a circle (36°) per counted ball tap and leaving one more floating dot around the circle per successful tap until ten ring the ball (easing to each step, dots reset each cycle; simulated), and ten taps (one full orbit) rotate two big hoops in from off screen at the very top (top edge just on screen), nearly 50% of the width each, tilted ±18° in front; then it can be caught (tap-and-hold 160ms or drag 14px, bright aim lines to both hoops, faint to the other dot) and thrown up through each hoop, shrinking and slowing with perspective as it rises — a scored hoop glows and disappears and can't score again, both done the ball disappears for 20 taps while dot tapping earns as normal, then returns and repeats with hoops 20% smaller each cycle (geometry/entrance/shrink/simulated throws through both hoops checked) — flat bonus only: 0.25 progress per hoop, 0.12 direct hit on the other dot, no combo/streak/Shimmer, so tapping the dot stays how progress and Shimmer are earned; once per throw, rim clips deflect, slow release drops, missed throw lands back into roaming (grab/carry/fling/hoop/dot/drop/land simulated); it returns and merges ${BOUNCY_DOT_RETURN_CLICK}–${BOUNCY_DOT_MERGED_CLICK}. Staging after the 80-progress prelude unchanged (start stretched a bit longer, 340→360). Death restarts compress by fraction, prelude included.`);
     {
       const expectedThresholds = [
-        1, 14, 28, 42, 56, 70, 84, 98, 112, 126, 140, 154,
-        168, 182, 194, 204, 214, 226, 238, 246, 252, 260, 268, 276,
+        1, 19, 37, 55, 73, 91, 108, 120, 132, 144, 156, 168,
+        186, 200, 214, 228, 242, 256, 274, 292, 306, 318, 328, 336,
       ];
+      // Dayne 2026-12-29/30: message distribution 6 / 6 / 9 — six in
+      // the lengthened red dot (1–98, spaced every 18 over the extra
+      // taps), six in the orb (99–172), nine on the podium sequence
+      // (211–330); 2 transition + 1 final line make 24 total.
+      const phaseCounts = openingNarrationPhaseCounts();
+      const phaseCountsExact =
+        JSON.stringify(phaseCounts) === JSON.stringify([6, 6, 9]) &&
+        OPENING_NARRATION_PHASES.every((phase, index) =>
+          phase.messages === phaseCounts[index]) &&
+        OPENING_NARRATION_THRESHOLDS.length === 24;
       const selection = [
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
         11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 30,
@@ -783,13 +1123,13 @@ export function DevDrawer(props: DevDrawerProps) {
       const lineCounts = OPENING_NARRATION_SETS.map((set) => set.lines.length);
       const resetLineCounts = OPENING_NARRATION_SETS.slice(1).map((set) => set.lines.length);
       const freshCuesExact = OPENING_NARRATION_THRESHOLDS.every((threshold, index) => {
-        const cue = openingNarrationCueForStep(threshold - 1, threshold, 280, 0);
+        const cue = openingNarrationCueForStep(threshold - 1, threshold, 360, 0);
         return cue?.index === index &&
           cue.text === OPENING_NARRATION_SETS[0]!.lines[index] &&
           cue.scaledThreshold === threshold;
       });
       const resetCuesExact = OPENING_NARRATION_SETS.slice(1).every((set) => {
-        const required = requiredForDeaths(set.resetCount, 280);
+        const required = requiredForDeaths(set.resetCount, 360);
         const scaled = scaledOpeningNarrationThresholds(required, set);
         return scaled.length === set.lines.length &&
           set.freshThresholds.length === set.lines.length && scaled[0] === 1 &&
@@ -802,7 +1142,7 @@ export function DevDrawer(props: DevDrawerProps) {
           });
       });
       const floorThresholdsUnique = [21, 25, 30].every((reset) => {
-        const required = requiredForDeaths(reset, 280);
+        const required = requiredForDeaths(reset, 360);
         const set = openingNarrationSetForDeaths(reset);
         const scaled = scaledOpeningNarrationThresholds(required, set);
         return set.label === "Reset 20" && scaled.length === 4 && scaled[0] === 1 &&
@@ -831,12 +1171,12 @@ export function DevDrawer(props: DevDrawerProps) {
             "Reset 11", "Reset 12", "Reset 13", "Reset 14", "Reset 15",
             "Reset 16", "Reset 17", "Reset 18", "Reset 19", "Reset 20",
             "Reset 20", "Reset 20",
-          ]) && lateSetsExact && freshCuesExact && resetCuesExact && floorThresholdsUnique,
-        `Sets: ${OPENING_NARRATION_SETS.map((set) => `${set.label} (${set.lines.length})`).join(" · ")}. Original fresh thresholds ${expectedThresholds.join(", ")}; decay A drops exactly one line per reset through Reset 20 (23→4, Reset 11–20 sets exact) with sparser semantic/proportional thresholds (heart/podium/final lines late) and longer silence. Triple-30 compressed resets (196, 155, 129, 111, 97, 85, 76, 68, 61, 54, 49, 44, 39, 35, 32, 29, 26, 23, 21, 19 progress) scale proportionally with unique increasing thresholds, first at progress 1 and last by arrival, every line cueing exactly once. Deaths 0–20 select Original/Reset 1–20; deaths 21+ reuse the Reset 20 four-line floor.`);
+          ]) && phaseCountsExact && lateSetsExact && freshCuesExact && resetCuesExact && floorThresholdsUnique,
+        `Sets: ${OPENING_NARRATION_SETS.map((set) => `${set.label} (${set.lines.length})`).join(" · ")}. Original fresh thresholds ${expectedThresholds.join(", ")}; message distribution ${phaseCounts.join(" / ")} (6 red dot 1–98 spaced every 18, 6 orb 99–172, 9 podium sequence 211–330, plus 2 clear-orb/room transition and 1 final line = 24). Decay A drops exactly one line per reset through Reset 20 (23→4, Reset 11–20 sets exact) with sparser semantic/proportional thresholds (heart/podium/final lines late) and longer silence. Triple-30 compressed resets (238, 188, 157, 135, 118, 104, 92, 82, 74, 66, 59, 53, 48, 43, 39, 35, 31, 28, 25, 23 progress) scale proportionally with unique increasing thresholds, first at progress 1 and last by arrival, every line cueing exactly once. Deaths 0–20 select Original/Reset 1–20; deaths 21+ reuse the Reset 20 four-line floor.`);
     }
     {
       const W = 390;
-      const expectedDiameters = [5.85, 11.7, 29.25, 58.5, 292.5];
+      const expectedDiameters = [5.85, 101.4, 196.95, 292.5];
       const diameters = APPROACH_TARGET_RINGS.map((ring) =>
         approachTargetDiameterPx(ring.diameterPercent, W));
       const boundaryAwards = APPROACH_TARGET_RINGS.map((ring) => {
@@ -848,10 +1188,21 @@ export function DevDrawer(props: DevDrawerProps) {
         ];
       });
       const expectedBoundaryAwards = [
-        [3, 3, 2], [2, 2, 1], [1, 1, 0.5], [0.5, 0.5, 0.1], [0.1, 0.1, 0],
+        [1.8, 1.8, 0.66], [0.66, 0.66, 0.3], [0.3, 0.3, 0.12], [0.12, 0.12, 0],
       ];
-      const fractional = [0.1, 0.5, 1, 2, 3].reduce(
+      const fractional = [0.12, 0.3, 0.66, 1.8].reduce(
         (sum, award) => normalizeApproachProgress(sum + award, 280), 0,
+      );
+      // Even spacing: radii step by a constant 12.25% of width
+      // (half the rings, spaced out to the same largest ring).
+      const ringRadiiPercent = APPROACH_TARGET_RINGS.map(
+        (ring) => ring.diameterPercent / 2,
+      );
+      const ringSteps = ringRadiiPercent.slice(1).map(
+        (radius, i) => radius - ringRadiiPercent[i]!,
+      );
+      const evenlySpaced = ringSteps.every(
+        (step) => Math.abs(step - 12.25) < 1e-9,
       );
       const centre0 = approachTargetCentre({
         W, H: 800, p: 0, gaitSteps: 0, t: 0, reduced: false,
@@ -874,24 +1225,31 @@ export function DevDrawer(props: DevDrawerProps) {
         { left: 117, top: 0, width: 273, height: 560 },
         W, 800,
       );
-      const narrationFirst = openingNarrationCueForStep(0.9, 1, 280, 0);
-      const narrationCross = openingNarrationCueForStep(13.9, 14, 280, 0);
-      const narrationLatest = openingNarrationCueForStep(0, 280, 280, 0);
-      check("Approach target 75%: rings, boundaries, fractional progress",
+      const narrationFirst = openingNarrationCueForStep(0.9, 1, 360, 0);
+      const narrationCross = openingNarrationCueForStep(22.9, 23, 360, 0);
+      const narrationLatest = openingNarrationCueForStep(0, 360, 360, 0);
+      check("Approach target 75%: half the rings evenly spaced to the largest ring, boundaries, base awards",
         JSON.stringify(APPROACH_TARGET_RINGS.map((r) => r.diameterPercent)) ===
-          JSON.stringify([1.5, 3, 7.5, 15, 75]) &&
+          JSON.stringify([1.5, 26, 50.5, 75]) &&
+          JSON.stringify(APPROACH_TARGET_RINGS.map((r) => r.award)) ===
+            JSON.stringify([1.8, 0.66, 0.3, 0.12]) &&
+          APPROACH_KEYBOARD_AWARD === 0.6 &&
+          APPROACH_TARGET_RINGS.every((ring, i) =>
+            Math.abs(ring.award - APPROACH_OLD_RING_AWARDS[i]! * 0.6) < 0.01) &&
+          evenlySpaced &&
           diameters.every((d, i) => Math.abs(d - expectedDiameters[i]!) < 1e-9) &&
           JSON.stringify(boundaryAwards) === JSON.stringify(expectedBoundaryAwards) &&
-          approachAwardForDistance(0, W) === 3 &&
+          approachAwardForDistance(0, W) === 1.8 &&
           approachAwardForDistance(1000, W) === 0 &&
-          fractional === 6.6 &&
-          normalizeApproachProgress(279 + 3, 280) === 280 &&
+          Math.abs(fractional - 2.88) < 1e-9 &&
+          normalizeApproachProgress(279 + 1.8, 280) === 280 &&
           normalizeApproachProgress(160, 280) === 160 &&
+          normalizeApproachProgress(1.234, 280) === 1.23 &&
           narrationFirst?.text === "it's dark." &&
           narrationCross?.text === "why?" &&
           narrationLatest?.index === 23 &&
           narrationLatest?.text === "look closer.",
-        `Centred diameters at 390 CSS px: 1.5%=${diameters[0]} (+3), 3%=${diameters[1]} (+2), 7.5%=${diameters[2]} (+1), 15%=${diameters[3]} (+0.5), 75%=${diameters[4]} (+0.1), outside +0. Boundaries inclusive; just inside/outside every ring verified. Awards accumulate in exact tenths (0.1+0.5+1+2+3=6.6), completion clamps at required progress, saved 160 resumes as 160.0, and narration cues on fractional threshold crossing with only the latest crossed line.`);
+        `Half the rings: bullseye plus three rings spaced evenly out to the current largest ring (radii step evenly by 12.25% of width = ${(12.25 * W / 100).toFixed(1)}px at 390 CSS px): diameters ${APPROACH_TARGET_RINGS.map((ring, i) => `${ring.diameterPercent}%=${diameters[i]!.toFixed(2)}px (base +${ring.award})`).join(", ")}, outside +0, keyboard base +${APPROACH_KEYBOARD_AWARD}. Base awards are the old flat +3/+1.1/+0.5/+0.2 (keyboard +1) scaled by 0.60 — rebalanced for the +200/+100 soft ceilings (next check). Boundaries inclusive; just inside/outside every ring verified. Progress accumulates in exact hundredths (0.12+0.30+0.66+1.80=2.88), completion clamps at required progress, saved 160 resumes as 160.00, and narration cues on fractional threshold crossing with only the latest crossed line.`);
       check("Approach target centre: gait, pointer, podium/lay-down, Dev scale",
         centre0.x === 195 && centre0.y === 368 &&
           centreMid.x !== 195 && centreMid.y !== 368 &&
@@ -899,18 +1257,132 @@ export function DevDrawer(props: DevDrawerProps) {
           centreLateScaled.rawY > centreLate.rawY &&
           devMappedCentre.x === 195 && devMappedCentre.y === 400,
         `Centre starts at scene centre x / 46% height, then follows pointer parallax + walking gait; podium/lay-down shifts it down and Dev heartScale moves that shift. Dev 70% content mapping sends the visual content centre back to scene (${devMappedCentre.x}, ${devMappedCentre.y}) before distance scoring.`);
-      check("Approach focus model at 75% (5 physical taps/sec)",
-        JSON.stringify(APPROACH_FOCUS_MODEL.map((m) => m.progressCpsAt5Taps)) ===
-          JSON.stringify([3.87, 5.84, 7.68, 11.57, 15]) &&
-          APPROACH_FOCUS_MODEL.every((m) =>
-            Math.abs(m.progressPerTap * 5 - m.progressCpsAt5Taps) < 1e-9),
+      const focusMean = APPROACH_FOCUS_MODEL.slice(0, 4).reduce(
+        (sum, m) => sum + m.progressPerTap, 0,
+      ) / 4;
+      const oldFocusMean = APPROACH_FOCUS_MODEL.slice(0, 4).reduce(
+        (sum, m) => sum + approachExpectedAward(
+          m.aimSigmaPercentWidth, APPROACH_OLD_RING_AWARDS), 0,
+      ) / 4;
+      check("Approach focus model at 75%: base mean is 0.60× the old flat mean",
+        APPROACH_FOCUS_MODEL.every((m) =>
+          Math.abs(m.progressPerTap * 5 - m.progressCpsAt5Taps) < 1e-9 &&
+          (m.aimSigmaPercentWidth === 0
+            ? m.progressPerTap === 1.8
+            : Math.abs(m.progressPerTap -
+                approachExpectedAward(m.aimSigmaPercentWidth)) < 1e-12)) &&
+          Math.abs(focusMean / oldFocusMean - 0.6) < 0.01 &&
+          APPROACH_FOCUS_MODEL[4]!.progressPerTap === 1.8,
         APPROACH_FOCUS_MODEL.map((m) =>
-          `${m.label}: ${m.progressPerTap.toFixed(3)} progress/tap, ${m.progressCpsAt5Taps.toFixed(2)} progress CPS`,
-        ).join(" · ") + ".");
+          `${m.label} (σ=${m.aimSigmaPercentWidth}% width): base ${m.progressPerTap.toFixed(3)}/tap`,
+        ).join(" · ") +
+        `. Mean base Low–Near-perfect ${focusMean.toFixed(3)}/tap vs old flat ${oldFocusMean.toFixed(3)}/tap (ratio ${(focusMean / oldFocusMean).toFixed(3)}); soft-ceiling bonuses + milestones more than restore sustained pacing (next check).`);
+      {
+        const none = approachBonus({
+          bounceHit: false, comboTotal: 0, frozenCount: 0, charge: 1,
+        });
+        const bounceSteps = [1, 5, 10, 20, 35, 50, 100].map((hits) =>
+          approachBonus({
+            bounceHit: true, consecutiveBounceHits: hits,
+            comboTotal: 0, frozenCount: 0, charge: 1,
+          }).bouncePercent);
+        const barSteps = [0, 16, 50, 80, 160, 999].map((units) =>
+          approachBonus({
+            bounceHit: false, comboTotal: units, frozenCount: 0, charge: 1,
+          }).barPercent);
+        const barOverflow = [160, 200, 400].map((streak) =>
+          approachBonus({
+            bounceHit: false, comboTotal: 160, streakTaps: streak,
+            frozenCount: 0, charge: 1,
+          }).barPercent);
+        const frozenSteps = [0, 1, 2, 5, 10, 20].map((n) =>
+          approachBonus({
+            bounceHit: false, comboTotal: 0, frozenCount: n, charge: 1,
+          }).frozenPercent);
+        const chargeSteps = [1, 30, 60, 150, 300, 600, 1200]
+          .map((charge) => approachBonus({
+            bounceHit: false, comboTotal: 0, frozenCount: 0, charge,
+          }).chargePercent);
+        const milestoneSteps = [49, 50, 99, 100, 199, 200, 400].map(
+          (streak) => streakMilestoneMultiplier(streak));
+        // Ceilings at saturation: +200/+100 zero, +300/+200 max.
+        const huge = {
+          comboTotal: 160, streakTaps: 10000,
+          frozenCount: 1000, charge: 100000,
+        };
+        const ceilingZeroRoam = approachBonus({
+          ...huge, bounceHit: true, consecutiveBounceHits: 10000,
+        });
+        const ceilingZeroLate = approachBonus({ ...huge, bounceHit: false });
+        const maxFx = {
+          bounceTauHits: 18, barCeilingPercent: 68, barTauUnits: 45,
+          frozenCeilingPercent: 66, frozenTauSatellites: 3,
+          chargeCeilingPercent: 66, chargeTau: 75,
+        };
+        const ceilingMaxRoam = approachBonus({
+          ...huge, ...maxFx, bounceHit: true, consecutiveBounceHits: 10000,
+        });
+        const ceilingMaxLate = approachBonus({
+          ...huge, ...maxFx, bounceHit: false,
+        });
+        const sustained = approachSustainedAverages();
+        const outsideMax = approachAwardWithBonuses(0, {
+          bounceHit: true, consecutiveBounceHits: 100, comboTotal: 160,
+          streakTaps: 400, frozenCount: 20, charge: 1200,
+        });
+        const reference = approachReferenceRun();
+        const perFocus = APPROACH_FOCUS_MODEL.slice(0, 4).map((m) => {
+          const run = approachReferenceRun(
+            m.progressPerTap,
+            approachExpectedAward(m.aimSigmaPercentWidth, APPROACH_OLD_RING_AWARDS),
+          );
+          return `${m.label} ${run.newTaps} vs ${run.oldTaps.toFixed(1)} old`;
+        });
+        check("Soft ceilings +200/+100 zero, +300/+200 max Prism, averages keep rising",
+          none.totalPercent === 0 && none.multiplier === 1 &&
+            none.coreCeilingPercent === 100 &&
+            JSON.stringify(bounceSteps) ===
+              JSON.stringify([3, 13, 25, 44, 63, 76, 94]) &&
+            JSON.stringify(barSteps) ===
+              JSON.stringify([0, 6, 14, 20, 28, 28]) &&
+            JSON.stringify(barOverflow) === JSON.stringify([28, 30, 34]) &&
+            JSON.stringify(frozenSteps) ===
+              JSON.stringify([0, 5, 9, 19, 27, 32]) &&
+            JSON.stringify(chargeSteps) ===
+              JSON.stringify([0, 6, 11, 21, 29, 32, 33]) &&
+            softCeilingPercent(100, 0, 35) === 0 &&
+            softCeilingPercent(100, 100000, 35) === 100 &&
+            Math.abs(expectedBouncePercent() - 13.8) < 0.1 &&
+            Math.abs(expectedBouncePercent(18) - 23.4) < 0.1 &&
+            ceilingZeroRoam.totalPercent === 200 &&
+            ceilingZeroRoam.coreCeilingPercent === 200 &&
+            ceilingZeroLate.totalPercent === 100 &&
+            ceilingZeroLate.coreCeilingPercent === 100 &&
+            ceilingMaxRoam.totalPercent === 300 &&
+            ceilingMaxRoam.coreCeilingPercent === 300 &&
+            ceilingMaxLate.totalPercent === 200 &&
+            ceilingMaxLate.coreCeilingPercent === 200 &&
+            JSON.stringify(milestoneSteps) ===
+              JSON.stringify([1, 1.25, 1.25, 1.5, 1.5, 2, 2]) &&
+            rippleFrozenCount(400) === 5 &&
+            rippleFrozenScoringCount(400) === 20 &&
+            sustained.map((a) => a.cumulative).join("/") ===
+              "6.94/106.68/286.31/801.93" &&
+            sustained.map((a) => a.bonusPercent).join("/") ===
+              "10/71/89/99" &&
+            sustained.every((a, i) => i === 0 ||
+              a.averagePerTap > sustained[i - 1]!.averagePerTap) &&
+            outsideMax.award === 0 && outsideMax.bonusProgress === 0 &&
+            reference.bonusAtTap100 === 71 &&
+            reference.milestoneAtTap100 === 1.5 &&
+            reference.newTaps >= 180 && reference.newTaps <= 192 &&
+            reference.newTaps < reference.oldTaps,
+          `award = base × (1 + bonus%/100) × milestone to hundredths, bonus = bounce + bar + frozen + charge, each saturating exponentially toward its ceiling (round(ceiling × (1 − e^(−raw/tau)))) and read after this tap lands. Zero upgrades ceilings bounce 100 + bar 34 + frozen 33 + charge 33 = +200% roaming / +100% late; max Prism doubles bar/frozen/charge (68/66/66) with smaller taus = +300% / +200% (saturation probes checked exactly). Bounce tau 35 consecutive hits (hits 1/5/10/20/35/50/100 → ${bounceSteps.join("/")}), 0 on miss, keyboard/thrown direct hits count. Bar tau 90 raw units (combo capped 160 + streak overflow; units 16/50/80/160 → ${barSteps[1]}/${barSteps[2]}/${barSteps[3]}/${barSteps[4]}%, streak 200/400 held → ${barOverflow[1]}/${barOverflow[2]}%). Frozen tau 6 satellites (1/2/5/10/20 → ${frozenSteps.slice(1).join("/")}; only 5 drawn). Charge tau 150 (charge 30/60/150/300/1200 → ${chargeSteps[1]}/${chargeSteps[2]}/${chargeSteps[3]}/${chargeSteps[4]}/${chargeSteps[6]}%). Milestones ×1.25/×1.5/×2 at streak 50/100/200. Base 0.60× old flat (0.66 first ring): sustained first-ring averages ${sustained.map((a) => `${a.averagePerTap.toFixed(2)}/tap over ${a.taps} (bonus +${a.bonusPercent}%)`).join(", ")} — rising toward the +100% late ceiling. Reference run (continuous taps, focus-mean aim, weight-3 charge, 85% roaming bounce hits at exact expectation +${expectedBouncePercent().toFixed(1)}%) takes ${reference.newTaps} taps vs ${reference.oldTaps.toFixed(1)} old flat, mean bonus +${reference.meanBonusPercent.toFixed(1)}%, +${reference.bonusAtTap100}% and ×${reference.milestoneAtTap100} by tap 100. Per focus: ${perFocus.join(" · ")}. Early/streak-breaking taps run slower on the cut base; sustained streaks run substantially faster. Same mechanics + Prism upgrades + Shimmer in astral, rainforest, Caldera and temple layers (signs/lamp +10% each on top).`);
+      }
       check("Approach award does not multiply tap-combo",
         comboSegmentPercents(1).bottom === 5 &&
           APPROACH_TARGET_AWARDS.length === 6,
-        "One physical approach tap adds exactly one combo unit (+5pp bottom) regardless of award 0 / 0.1 / 0.5 / 1 / 2 / 3; the approach button is excluded from the global combo listener and counts explicitly once in its tap handler, so it cannot double.");
+        "One physical approach tap adds exactly one combo unit (+5pp bottom) regardless of base award 0 / 0.12 / 0.30 / 0.60 (keyboard) / 0.66 / 1.80 or its bonus/milestone; the approach button is excluded from the global combo listener and counts explicitly once in its tap handler, so it cannot double (grab/throw releases score nothing; a thrown direct hit counts once). The bar then pays toward its +34% ceiling on that same tap, overflowing past full by streak.");
     }
     {
       const stage2Destinations = DESTINATIONS.filter((d) => d.stage === "Revelation");
@@ -932,20 +1404,21 @@ export function DevDrawer(props: DevDrawerProps) {
           STAGE_2_AUDIT.beats.every((b) => b.minimumActions === 0) &&
           STAGE_2_AUDIT.minimumActionsInsideStage === 0 &&
           STAGE_2_AUDIT.minimumActionsIncludingEntryTap === 1 &&
-          STAGE_2_AUDIT.normalDurationSeconds === 11.6 &&
-          STAGE_2_AUDIT.reducedMotionDurationSeconds === 10.5 &&
+          STAGE_2_AUDIT.normalDurationSeconds === 9.8 &&
+          STAGE_2_AUDIT.reducedMotionDurationSeconds === 8.7 &&
           STAGE_2_AUDIT.nextStage === "Surgery" &&
           REVELATION_TIMING.explosionSeconds === 2.3 &&
           REVELATION_TIMING.whiteSeconds === 1.1 &&
           REVELATION_TIMING.wordFadeSeconds === 1.6 &&
-          Math.abs(REVELATION_TIMING.reallySeconds - 8.2) < 1e-9 &&
+          REVELATION_TIMING.wordStaggerSeconds === 0.7 &&
+          Math.abs(REVELATION_TIMING.reallySeconds - 6.4) < 1e-9 &&
           explosionWavefrontRadius(0) === 0 &&
           explosionWavefrontRadius(0.1) < 0.6 &&
           explosionWavefrontRadius(0.25) > explosionWavefrontRadius(0.1) &&
           explosionWavefrontRadius(0.5) > explosionWavefrontRadius(0.25) &&
           explosionWavefrontRadius(0.65) >= 2.75 &&
           explosionWavefrontRadius(1) === explosionWavefrontRadius(0.65),
-        "Stage 2 = Revelation / The Rainbow Bloom: Psychedelic explosion expands radially outward from the heart (wavefront 0 → 0.56uv @10% → 1.22uv @25% → 2.20uv @50% → ≥2.75uv past the farthest corner @65%, shader and canvas fallback alike), blooms white, solid white held 1.1s (doubled), then I / really / do fade in one at a time at 1.6s each, hold 2.2s, fade out 1.2s. Minimum 0 actions inside Stage 2, 1 including the separate Stage 1 ILY entry tap; 11.6s normal / 10.5s reduced; automatic gate into Stage 3 Surgery via surgeryFade; no failure/retry. Draft/requested/ready/accepted Progression records do not insert into this intro path.");
+        "Stage 2 = Revelation / The Rainbow Bloom: Psychedelic explosion expands radially outward from the heart (wavefront 0 → 0.56uv @10% → 1.22uv @25% → 2.20uv @50% → ≥2.75uv past the farthest corner @65%, shader and canvas fallback alike), blooms white, solid white held 1.1s (doubled), then I / really / do fade in slowly one at a time (1.6s fades on a 0.7s stagger, overlapping — about 20% faster overall), hold 1.4s, fade out slowly over 2.0s. Minimum 0 actions inside Stage 2, 1 including the separate Stage 1 ILY entry tap; 9.8s normal / 8.7s reduced; automatic gate into Stage 3 Surgery via surgeryFade; no failure/retry. Draft/requested/ready/accepted Progression records do not insert into this intro path.");
     }
     {
       const stage3Destinations = DESTINATIONS.filter((d) => d.stage === "Surgery");
@@ -1031,6 +1504,57 @@ export function DevDrawer(props: DevDrawerProps) {
           ).fork === "rose" &&
           STAGE_4_AUDIT.nextStage === "The Nested World",
         "Stage 4 = Astral Navigation / The Astral Interior, 160-tap minimum either branch (drift 18 + clusters 36 + approach 30 + fork tap 85 + branch 50 + merge 24 + house 1), comparable to Stages 1+2. First fork: rose/memory petal spiral vs pearl/quiet rings, equal counts, merge at Tiny Planet House, choice persisted local+server and journal-logged, unchosen branch revisit-able via star map (50 taps, optional, uncounted). Decoys +1 attempt only, hints strengthen, never counted/reset/death. Reload resumes in astral at exact step; legacy nav migrates; Restart-opening keeps journey, owner Reset-everything clears it. Dev astral jumps are preview-only and never persist over Riss's journey.");
+      // Space FX: stardust bursts + orbital rings on star taps,
+      // comets/dust/pulsar ambient (astralFx.ts models).
+      const fxSlow = astralBurstModel({ tapsPerSecond: 0, comboTotal: 0 });
+      const fxFast = astralBurstModel({ tapsPerSecond: 3, comboTotal: 60, streakTaps: 60 });
+      const fxMilestone = astralBurstModel({ tapsPerSecond: 3, comboTotal: 60, milestone: true });
+      const fxWrong = astralBurstModel({ wrong: true });
+      const fxSeeded = () => { let n = 0; return () => { n += 1; return ((n * 2654435761) >>> 0) / 4294967296; }; };
+      const fxParticles = makeAstralBurst({ x: 195, y: 400, at: 10, model: fxFast, random: fxSeeded() });
+      const fxRings = makeAstralRings({ x: 195, y: 400, at: 10, model: fxFast, random: fxSeeded() });
+      const fxRingEarly = astralRingState(fxRings[0]!, 0.2);
+      const fxRingLate = astralRingState(fxRings[0]!, 1.8);
+      const fxRingDone = astralRingState(fxRings[0]!, 99);
+      let fxComet = null as ReturnType<typeof astralCometState>;
+      for (let t = 0; t < ASTRAL_COMET_PERIOD_SEC * 2 && !fxComet; t += 0.05) {
+        fxComet = astralCometState(t, 1, 390, 844);
+      }
+      const fxDustOk = Array.from({ length: ASTRAL_DUST_COUNT }, (_, i) =>
+        astralDustMote(i, 123.4, 390, 844)).every((m) =>
+        m.x >= 0 && m.x < 390 && m.y >= 0 && m.y < 844 && m.alpha > 0);
+      check("Astral space FX: stardust, orbital rings, comets, dust, pulsar",
+        fxSlow.count === 14 && fxSlow.ringCount === 1 &&
+          fxFast.count > fxSlow.count && fxFast.ringCount === 4 &&
+          // Rings collect per 20 streak taps, never from the bar
+          // total: a full bar with a fresh streak is one ring.
+          astralBurstModel({ comboTotal: 160 }).ringCount === 1 &&
+          astralBurstModel({ comboTotal: 160, streakTaps: 19 }).ringCount === 1 &&
+          astralBurstModel({ streakTaps: 20 }).ringCount === 2 &&
+          astralBurstModel({ streakTaps: 100 }).ringCount === 6 &&
+          astralBurstModel({ streakTaps: 160 }).ringCount === 6 &&
+          fxMilestone.count > fxFast.count &&
+          fxWrong.count < fxSlow.count && fxWrong.ringCount === 1 &&
+          astralBurstModel({ branch: "pearl" }).hueBase !==
+            astralBurstModel({ branch: "rose" }).hueBase &&
+          fxParticles.length === fxFast.count &&
+          fxParticles.every((pt) => {
+            const pos = astralParticlePosition(pt, pt.life / 2);
+            return Number.isFinite(pos.x) && Number.isFinite(pos.y);
+          }) &&
+          fxRings.length === fxFast.ringCount &&
+          fxRings[1]!.delay > fxRings[0]!.delay &&
+          fxRingEarly.radiusPx < fxRingLate.radiusPx &&
+          fxRingEarly.alpha > fxRingLate.alpha &&
+          fxRingDone.done && fxRingDone.alpha === 0 &&
+          fxComet !== null && fxComet.alpha > 0 && fxComet.tailPx > 0 &&
+          ASTRAL_COMET_LIFE_SEC < ASTRAL_COMET_PERIOD_SEC &&
+          fxDustOk &&
+          astralPulsarStrength(0, 0) === 0 &&
+          astralPulsarStrength(1, 0) === 1 &&
+          astralPulsarStrength(1, 1) === 0 &&
+          astralPulsarStrength(0.8, 0) > astralPulsarStrength(0.3, 0),
+        `Astral FX (space-themed counterpart to the dark room): tapping the pulsing star bursts stardust (${fxSlow.count} grains/sparkles at rest → ${fxFast.count} at 3tps + 60 combo → ${fxMilestone.count} on a milestone; rose pinks/gold, pearl blue-white/violet, neutral pink/violet/cyan) swirling into brief orbit, and launches orbital rings with moonlets riding them — 1 normally, extra rings collecting one per 20 consecutive correct taps up to 5 extra (6 total at a 100-tap streak, mirroring the dark room's frozen satellites; a fresh streak starts on one ring however high the bar is), staggered outward, expanding to ~150px and fading. A wrong star flares dull red (${fxWrong.count} embers, 1 small ring) and breaks the streak. Ambient: ${ASTRAL_DUST_COUNT} cosmic dust motes drifting/twinkling with parallax, comets every ~${ASTRAL_COMET_PERIOD_SEC}s with tapered tails, drifting branch-tinted nebula wisps (violet/cyan/gold variety), twin pulsar beams sweeping from the destination star as it brightens and fading as the planet resolves, a light pulse travelling the connected trail, and diffraction spikes + orbiting moonlets on the target star. Reduced motion: quarter-size burst, single ring, no comets, static spikes/beams.`);
     }
     {
       const stage5Destinations = DESTINATIONS.filter((d) => d.stage === "The Nested World");
@@ -1114,16 +1638,280 @@ export function DevDrawer(props: DevDrawerProps) {
       }
       const at61 = sparkleSustainMultipliers(sustain.sustainSec);
       const broken = advanceSparkleSustain(sustain, 64, 0, false);
-      // Ring holes: every 5% of circumference, ~40% open.
+      // Ring gaps: a 2.5% gap every 7.5% of circumference
+      // (5% solid between gaps), tiled as 13 gaps so it closes
+      // exactly (7.69% spacing, 32.5% open), adjacent rings
+      // offset by half a cycle.
       let holeCount = 0;
       for (let i = 0; i < 720; i++) {
         if (ringHoleAt((i / 720) * Math.PI * 2, 0)) holeCount += 1;
       }
-      check("Dark room: flash decay, dynamic sparkles, sustain, tap ripples",
-        flashProbability(1) === 1 && flashProbability(2) === 0.5 &&
-          flashProbability(3) === 0.25 && flashProbability(4) === 0.125 &&
+      // Ripple bounce: solid ring reflects the wavefront, gaps
+      // pass it, and the ring itself is never drawn. Single ring
+      // r=50 at the origin: angle 0 is solid; the first gap
+      // centre sits at solid + half-gap around the ring.
+      const bounceSolid = rippleWavefrontPoint({
+        originX: 0, originY: 0, centreX: 0, centreY: 0,
+        angleRad: 0, travelPx: 80, ringRadiiPx: [50],
+      });
+      const bounceHole = rippleWavefrontPoint({
+        originX: 0, originY: 0, centreX: 0, centreY: 0,
+        angleRad: (RING_SOLID_FRACTION + RING_GAP_FRACTION / 2) * Math.PI * 2,
+        travelPx: 80, ringRadiiPx: [50],
+      });
+      const bounceOutside = rippleWavefrontPoint({
+        originX: -100, originY: 0, centreX: 0, centreY: 0,
+        angleRad: 0, travelPx: 60, ringRadiiPx: [50],
+      });
+      // Traced-then-sampled wavefront (the render path): a dead-
+      // centre tap's ripple leaks through bullseye gaps out to
+      // the first ring, but the half-cycle-offset adjacent ring
+      // faces every bullseye gap with solid ring, so over the
+      // full ¼-height path it never gets past that first ring,
+      // let alone the outer ring. Checked over every traced
+      // vertex, not just the final sample (radial folding makes
+      // the final sample alias back near the centre).
+      const realRadii = APPROACH_TARGET_RINGS.map(
+        (ring) => approachTargetDiameterPx(ring.diameterPercent, 390) / 2,
+      );
+      const centrePaths = traceRippleWavefront({
+        originX: 0, originY: 0, centreX: 0, centreY: 0,
+        maxTravelPx: 211, ringRadiiPx: realRadii,
+      });
+      const centreWavefront = sampleRippleWavefront(centrePaths, 211);
+      let centreMaxVertexDist = 0;
+      for (const path of centrePaths) {
+        const v = path.vertices;
+        for (let i = 0; i + 1 < v.length; i += 4) {
+          centreMaxVertexDist = Math.max(
+            centreMaxVertexDist, Math.hypot(v[i]!, v[i + 1]!),
+          );
+        }
+      }
+      const centreContained =
+        centreMaxVertexDist >= realRadii[1]! - 0.01 &&
+        centreMaxVertexDist <= realRadii[1]! + 0.01 &&
+        centreMaxVertexDist < realRadii[realRadii.length - 1]! &&
+        centreWavefront.every((point) => point.bounces > 0);
+      // Crumpled shimmers: variable faceted shapes, rainbow
+      // faces, 3D tumble lighting (faces sparkle as they catch
+      // the light), life sized to reach the top of the screen.
+      let shimmerShapeOk = true;
+      let shimmerHueSpreadMin = Infinity;
+      let shimmerFacetMin = Infinity;
+      let shimmerFacetMax = 0;
+      let shimmerElongationMax = 0;
+      for (let i = 0; i < 200; i++) {
+        const shape = makeShimmerShape(seeded);
+        if (shape.facetCount < 5 || shape.facetCount > 9) shimmerShapeOk = false;
+        if (shape.facets.length !== shape.facetCount) shimmerShapeOk = false;
+        if (shape.elongation < 1 || shape.elongation > 2.5) shimmerShapeOk = false;
+        if (shape.crumple < 0.25 || shape.crumple > 1) shimmerShapeOk = false;
+        if (shape.hueSpread < 140 || shape.hueSpread > 300) shimmerShapeOk = false;
+        // Jointed line, not a dot: 4-point bent skeleton
+        // spanning the scrap's long axis.
+        if (shape.joints.length !== SHIMMER_JOINT_COUNT) shimmerShapeOk = false;
+        if (shape.joints.length === SHIMMER_JOINT_COUNT) {
+          const j0 = shape.joints[0]!;
+          const j3 = shape.joints[SHIMMER_JOINT_COUNT - 1]!;
+          if (!(j3[0] - j0[0] > 2)) shimmerShapeOk = false;
+          for (const joint of shape.joints) {
+            if (!joint.every((v) => Number.isFinite(v))) shimmerShapeOk = false;
+          }
+        }
+        for (const facet of shape.facets) {
+          const nLen = Math.hypot(facet.normal[0], facet.normal[1], facet.normal[2]);
+          if (Math.abs(nLen - 1) > 1e-6) shimmerShapeOk = false;
+        }
+        shimmerHueSpreadMin = Math.min(shimmerHueSpreadMin, shape.hueSpread);
+        shimmerFacetMin = Math.min(shimmerFacetMin, shape.facetCount);
+        shimmerFacetMax = Math.max(shimmerFacetMax, shape.facetCount);
+        shimmerElongationMax = Math.max(shimmerElongationMax, shape.elongation);
+      }
+      // Prism shard: a distinct, superior shimmer — twelve
+      // ordered-spectrum crystal faces (shimmers: 5–9 jittered,
+      // ≤300°), symmetric raised apex, tall pointed silhouette.
+      const shardShape = makePrismShardShape(seeded);
+      // Appearance: 5% per tap once due, spawning near the
+      // dot in the shimmers' top arc, rising ~9s.
+      const shardSpawnNear = samplePrismShardSpawn(() => 0.5);
+      const shardSpawnEdge = samplePrismShardSpawn(() => 0);
+      const prismAppearOk =
+        PRISM_SHARD_APPEAR_CHANCE_PER_TAP === 0.05 &&
+        PRISM_SHARD_LIFE_SEC === 9 &&
+        prismShardAppearsOnTap(0) &&
+        prismShardAppearsOnTap(0.0499) &&
+        !prismShardAppearsOnTap(0.05) &&
+        !prismShardAppearsOnTap(0.99) &&
+        Math.hypot(shardSpawnNear.offsetXPx, shardSpawnNear.offsetYPx) >= 34 &&
+        Math.hypot(shardSpawnNear.offsetXPx, shardSpawnNear.offsetYPx) <= 58 &&
+        shardSpawnNear.offsetYPx < 0 &&
+        shardSpawnEdge.offsetYPx < 0 &&
+        Math.abs(shardSpawnEdge.driftXPx) <= 160;
+      const prismShardOk = prismAppearOk &&
+        shardShape.joints.length === 0 &&
+        PRISM_SHARD_FACETS === 12 && PRISM_SHARD_HUE_SPREAD === 320 &&
+        shardShape.facetCount === 12 &&
+        shardShape.facets.length === 12 &&
+        shardShape.hueSpread === 320 &&
+        shardShape.elongation > 1.6 &&
+        shardShape.facets.every((facet, i) =>
+          Math.abs(Math.hypot(
+            facet.normal[0], facet.normal[1], facet.normal[2]) - 1) < 1e-6 &&
+          Math.abs(facet.hueOffset -
+            (i / 11 - 0.5) * 320) < 1e-9 &&
+          facet.points[0]![0] === 0 && facet.points[0]![1] === 0 &&
+          facet.points[0]![2] === 0.34);
+      // Tumble one shape through a full rotation: some face must
+      // catch a strong specular sparkle, and lighting must vary
+      // (faces brighten and darken as they turn).
+      const tumbleShape = makeShimmerShape(seeded);
+      const tumbleSpin = sampleShimmerSpin(seeded);
+      let maxSpecular = 0;
+      let maxDiffuse = 0;
+      let minDiffuse = 1;
+      for (let step = 0; step < 240; step++) {
+        const tSec = step * 0.05;
+        for (const facet of tumbleShape.facets) {
+          const light = shimmerFacetLight(
+            facet.normal,
+            tumbleSpin.x * tSec, tumbleSpin.y * tSec, tumbleSpin.z * tSec,
+          );
+          maxSpecular = Math.max(maxSpecular, light.specular);
+          maxDiffuse = Math.max(maxDiffuse, light.diffuse);
+          minDiffuse = Math.min(minDiffuse, light.diffuse);
+        }
+      }
+      // Travel: life covers spawn height plus the align lag of a
+      // near-horizontal edge spawn → reaches the very top.
+      const travelLife = shimmerTravelLifeSec({
+        spawnY: 430, riseSpeedPxPerSec: 200,
+        spawnUpPxPerSec: 48, alignRatePerSec: 2, random: () => 0,
+      });
+      const travelLifeSlow = shimmerTravelLifeSec({
+        spawnY: 430, riseSpeedPxPerSec: 136,
+        spawnUpPxPerSec: 32, alignRatePerSec: 1.68, random: () => 0,
+      });
+      // Spread: simulate the renderer's motion (vx trends to the
+      // drift, vy trends to the rise) for arc positions across
+      // both arcs; each scrap must finish near its full-width
+      // target x and at/above the very top (y ≤ ~0), and the
+      // finishing xs must basically cover the 390px width.
+      let spreadOk = true;
+      let spreadMinX = Infinity;
+      let spreadMaxX = -Infinity;
+      let spreadWorstTopY = -Infinity;
+      for (const arcU of [-1, -0.66, -0.33, 0, 0.33, 0.66, 1]) {
+        const targetX = shimmerSpreadTargetX({
+          centreX: 195, viewportWidth: 390, arcU, random: () => 1,
+        });
+        const life = shimmerTravelLifeSec({
+          spawnY: 400,
+          riseSpeedPxPerSec: 184 + SHIMMER_FLOW_UPDRAFT_PX_PER_SEC,
+          spawnUpPxPerSec: 56, alignRatePerSec: 2, random: () => 0.5,
+        });
+        const driftX = shimmerSpreadDriftPxPerSec({
+          spawnX: 195 + arcU * 30, targetX, vx: arcU * 240,
+          alignRatePerSec: 2, lifeSec: life,
+        });
+        let px = 195 + arcU * 30;
+        let py = 400;
+        let pvx = arcU * 240;
+        let pvy = -56;
+        const dt = 1 / 240;
+        const flow = new Float64Array(5);
+        for (let tSec = 0; tSec < life; tSec += dt) {
+          // Renderer motion, flow current included: vx trends
+          // to drift + current, vy to rise + updraft.
+          shimmerFlowInto(px, py, tSec, 1, arcU * 2.1, flow);
+          const f = 1 - Math.exp(-2 * dt);
+          pvx += (driftX + flow[2]! - pvx) * f;
+          pvy += (-184 + flow[3]! - pvy) * f;
+          px += pvx * dt;
+          py += pvy * dt;
+        }
+        shimmerFlowInto(px, py, life, 1, arcU * 2.1, flow);
+        const finishX = px + flow[0]!;
+        // The oscillating current may shift the landing, but
+        // only within its bounded sway — coverage is preserved.
+        if (Math.abs(finishX - targetX) > 26) spreadOk = false;
+        if (py > 2) spreadOk = false;
+        spreadMinX = Math.min(spreadMinX, finishX);
+        spreadMaxX = Math.max(spreadMaxX, finishX);
+        spreadWorstTopY = Math.max(spreadWorstTopY, py);
+      }
+      // Flow field: bounded sway/bob/current, net updraft,
+      // coherent for neighbours, evolving over time; streamed
+      // ejection delays ordered within the span. Fast paths:
+      // rotation matrix ≡ rotateShimmerPoint, matrix-normal
+      // lighting ≡ shimmerFacetLight, buffer sampling ≡
+      // sampleRippleWavefront, stride bounds segment count.
+      let flowOk = true;
+      let flowSwayMax = 0;
+      let flowUpdraftSum = 0;
+      let flowSamples = 0;
+      const flowA = new Float64Array(5);
+      const flowB = new Float64Array(5);
+      for (let gx = 0; gx <= 390; gx += 39) {
+        for (let gy = 0; gy <= 844; gy += 84) {
+          for (let gt = 0; gt < 20; gt += 2.5) {
+            shimmerFlowInto(gx, gy, gt, 1, 0.7, flowA);
+            if (Math.abs(flowA[0]!) > SHIMMER_FLOW_SWAY_MAX_PX) flowOk = false;
+            if (Math.abs(flowA[1]!) > SHIMMER_FLOW_BOB_MAX_PX) flowOk = false;
+            if (Math.abs(flowA[2]!) > SHIMMER_FLOW_CURRENT_MAX_PX_PER_SEC) flowOk = false;
+            if (flowA[3]! > 0.01) flowOk = false;
+            flowSwayMax = Math.max(flowSwayMax, Math.abs(flowA[0]!));
+            flowUpdraftSum += flowA[3]!;
+            flowSamples += 1;
+          }
+        }
+      }
+      // Neighbours 12px apart ride nearly the same current;
+      // the same point 3s later feels a different one.
+      shimmerFlowInto(195, 400, 5, 1, 0.7, flowA);
+      shimmerFlowInto(207, 412, 5, 1, 0.7, flowB);
+      const flowNeighbourDiff = Math.abs(flowA[0]! - flowB[0]!) +
+        Math.abs(flowA[2]! - flowB[2]!);
+      shimmerFlowInto(195, 400, 8, 1, 0.7, flowB);
+      const flowTimeDiff = Math.abs(flowA[0]! - flowB[0]!);
+      const streamFirst = shimmerStreamDelaySec(0, 13, () => 0);
+      const streamLast = shimmerStreamDelaySec(12, 13, () => 0);
+      const matrix = shimmerRotationMatrix(0.7, -1.9, 2.4, new Float64Array(9));
+      const probePoint: [number, number, number] = [0.8, -0.45, 0.62];
+      const viaPoint = rotateShimmerPoint(probePoint, 0.7, -1.9, 2.4);
+      const viaMatrix = [
+        matrix[0]! * probePoint[0] + matrix[1]! * probePoint[1] + matrix[2]! * probePoint[2],
+        matrix[3]! * probePoint[0] + matrix[4]! * probePoint[1] + matrix[5]! * probePoint[2],
+        matrix[6]! * probePoint[0] + matrix[7]! * probePoint[1] + matrix[8]! * probePoint[2],
+      ];
+      const matrixErr = Math.max(
+        Math.abs(viaPoint[0] - viaMatrix[0]!),
+        Math.abs(viaPoint[1] - viaMatrix[1]!),
+        Math.abs(viaPoint[2] - viaMatrix[2]!),
+      );
+      const lightSlow = shimmerFacetLight(probePoint, 0.7, -1.9, 2.4);
+      const lightScratch = new Float64Array(3);
+      shimmerLightFromRotatedNormal(
+        viaMatrix[0]!, viaMatrix[1]!, viaMatrix[2]!, lightScratch,
+      );
+      const intoBuffer = new Float32Array(360 * 2);
+      const intoCount = sampleRippleWavefrontInto(
+        centrePaths, 40, intoBuffer, 1,
+      );
+      const intoStrideCount = sampleRippleWavefrontInto(
+        centrePaths, 40, intoBuffer, 3,
+      );
+      const referenceWavefront = sampleRippleWavefront(centrePaths, 40);
+      const intoErr = Math.max(
+        Math.abs(intoBuffer[0]! - referenceWavefront[0]!.x),
+        Math.abs(intoBuffer[1]! - referenceWavefront[0]!.y),
+      );
+      check("Dark room: no tap flash, crumpled shimmers, sustain, tap ripples",
+        flashProbability(1) === 0 && flashProbability(2) === 0 &&
+          flashProbability(3) === 0 && flashProbability(4) === 0 &&
           flashProbability(5) === 0 && flashProbability(50) === 0 &&
-          passiveExpectedPerBeat(0) < 0.05 &&
+          passiveExpectedPerBeat(0) <= 0.02 &&
+          passiveExpectedPerBeat(1) <= 0.47 &&
           passiveExpectedPerBeat(1) > passiveExpectedPerBeat(0.5) &&
           passiveEmissionCount(0, 0.5) === 0 &&
           radiusOk && passiveArcOk && tapArcOk && tapSpread > 25 &&
@@ -1131,8 +1919,14 @@ export function DevDrawer(props: DevDrawerProps) {
           PASSIVE_SPARKLE_MOTION.arcHalfAngleRad === Math.PI / 4 &&
           centre.alignRatePerSec < PASSIVE_SPARKLE_MOTION.alignRatePerSec &&
           slow.count < centre.count && centre.count < fast.count &&
+          centre.count <= 13 && fast.count <= 19 &&
           centre.count > edge.count &&
-          outside.outside && outside.count === 3 &&
+          outside.outside && outside.count === 1 &&
+          // Smaller and fainter, fewer accumulating.
+          PASSIVE_SHIMMER_SIZE_MIN + PASSIVE_SHIMMER_SIZE_SPAN <= 2.1 &&
+          TAP_SHIMMER_SIZE_MIN + TAP_SHIMMER_SIZE_SPAN <= 2.6 &&
+          PASSIVE_SHIMMER_ALPHA <= 0.38 && TAP_SHIMMER_ALPHA <= 0.62 &&
+          PARTICLE_CAP <= 300 &&
           tapsPerSecond([0, 1, 2], 2) === 1 &&
           sustain.baselineTps !== null && sustain.sustainSec >= 60 &&
           sparkleSustainMultipliers(3).sizeScale === 1 &&
@@ -1151,9 +1945,146 @@ export function DevDrawer(props: DevDrawerProps) {
           rippleMaxRadiusPx(844) === 211 &&
           centre.rippleMaxRadiusPx === 211 &&
           rippleReachesTarget(211, 844) && !rippleReachesTarget(212, 844) &&
-          holeCount / 720 > 0.34 && holeCount / 720 < 0.46 &&
-          ringHoleAt(0.3, 0) === ringHoleAt(0.3 + Math.PI / 10, 0),
-        `Flash 100/50/25/12.5/0% by tap, reset on death. Passive sparkles virtually none at first (${passiveExpectedPerBeat(0)}/beat → ${passiveExpectedPerBeat(1).toFixed(2)}/beat), top-centred 90° only; tap ejection top 180°, both from the ${SPARKLE_SPAWN_RADIUS_MIN_PX}–${SPARKLE_SPAWN_RADIUS_MAX_PX}px ring trending straight up (tap align ${centre.alignRatePerSec}/s slower than passive ${PASSIVE_SPARKLE_MOTION.alignRatePerSec}/s, wider spread). Ejected count scales with taps/sec over trailing 3s: ${slow.count} @⅓tps → ${centre.count} @3tps → ${fast.count} @5tps centre, ${edge.count} edge, 3 outside. Sustain: baseline snapshotted at 3s, ≥90% held → size ×1→×2.6 over 3–15s, brightness/spin tiers at 15/30/45/60s capped 1m (sim 4tps: sustain ${sustain.sustainSec.toFixed(0)}s, tier ${at61.tier}, brightness ×${at61.brightnessScale.toFixed(2)}, spin ${at61.spinRadPerSec.toFixed(1)}rad/s); dropping below 90% breaks it. Ripples originate at the tap point, max reach ¼ phone height (${centre.rippleMaxRadiusPx}px @844), so taps farther than that never reach the target; invisible award rings shimmer/block where crossed, holes every 5% of circumference (${Math.round((holeCount / 720) * 100)}% open) pass with a rainbow glint.`);
+          Math.abs(holeCount / 720 - 0.325) < 0.01 &&
+          RING_GAP_COUNT === 13 && RING_GAP_FRACTION === 0.025 &&
+          Math.abs(RING_CYCLE_FRACTION - 1 / 13) < 1e-12 &&
+          Math.abs(RING_SOLID_FRACTION - (1 / 13 - 0.025)) < 1e-12 &&
+          Math.abs(RING_OPEN_FRACTION - 0.325) < 1e-12 &&
+          ringHoleAt((RING_SOLID_FRACTION + RING_GAP_FRACTION / 2) * Math.PI * 2, 1) ===
+            !ringHoleAt((RING_SOLID_FRACTION + RING_GAP_FRACTION / 2) * Math.PI * 2, 0) &&
+          // Crumpled faceted shimmers that tumble, sparkle as
+          // faces catch the light, and reach the top.
+          shimmerShapeOk && prismShardOk &&
+          shimmerFacetMin >= 5 && shimmerFacetMax <= 9 &&
+          shimmerHueSpreadMin >= 140 && shimmerElongationMax > 1.5 &&
+          maxSpecular > 0.6 && maxDiffuse > 0.8 && minDiffuse < 0.2 &&
+          SHIMMER_SPEED_MULTIPLIER === 4 &&
+          centre.riseSpeedPxPerSec === 216 &&
+          PASSIVE_SPARKLE_MOTION.riseSpeedPxPerSec === 152 &&
+          travelLife * 200 >= 430 && travelLifeSlow * 136 >= 430 &&
+          travelLife < 3 &&
+          spreadOk && spreadMinX < 40 && spreadMaxX > 350 &&
+          spreadWorstTopY <= 2 &&
+          // Flow: bounded, updrafting, coherent, evolving;
+          // streamed ejection; allocation-free fast paths exact.
+          flowOk && flowSwayMax > 8 &&
+          flowUpdraftSum / flowSamples < -SHIMMER_FLOW_UPDRAFT_PX_PER_SEC * 0.7 &&
+          flowNeighbourDiff < 3 && flowTimeDiff > 1 &&
+          streamFirst === 0 && streamLast > 0.0375 && streamLast <= 0.05 &&
+          matrixErr < 1e-12 &&
+          Math.abs(lightScratch[0]! - lightSlow.diffuse) < 1e-12 &&
+          Math.abs(lightScratch[1]! - lightSlow.specular) < 1e-12 &&
+          (lightScratch[2]! > 0) === lightSlow.back &&
+          intoCount === 360 && intoStrideCount === 120 && intoErr < 1e-4 &&
+          rippleRayStride(1) === 1 && rippleRayStride(14) === 1 &&
+          rippleRayStride(15) === 2 && rippleRayStride(28) === 2 &&
+          rippleRayStride(29) === 3 && rippleRayStride(200) === 3 &&
+          centre.lifeMinSec >= 1.5 && PASSIVE_SPARKLE_MOTION.lifeMinSec >= 1.5 &&
+          RIPPLE_SPEED_PX_PER_SEC === 100 &&
+          Math.abs(centre.rippleDurationSec - 211 / 100) < 1e-9 &&
+          // Slow, faint, thin, crowd-coloured: a lone ripple is
+          // greyscale at ~10% of its faint peak alpha; colour and
+          // opacity rise with on-screen count to full at 12.
+          rippleCrowdStyle(1).saturationPercent === 0 &&
+          rippleCrowdStyle(1).alphaScale <= 0.12 &&
+          rippleCrowdStyle(3).saturationPercent < 20 &&
+          rippleCrowdStyle(3).alphaScale < rippleCrowdStyle(6).alphaScale &&
+          rippleCrowdStyle(6).saturationPercent <
+            rippleCrowdStyle(RIPPLE_CROWD_FULL_COUNT).saturationPercent &&
+          rippleCrowdStyle(RIPPLE_CROWD_FULL_COUNT).saturationPercent === 95 &&
+          rippleCrowdStyle(RIPPLE_CROWD_FULL_COUNT).alphaScale === 1 &&
+          rippleCrowdStyle(24).saturationPercent === 95 &&
+          centre.rippleAlpha <= 0.32 && outside.rippleAlpha <= 0.08 &&
+          RIPPLE_LINE_WIDTH_START_PX <= 1.4 && RIPPLE_LINE_WIDTH_END_PX <= 0.35 &&
+          // Streak merge: taps within the hold window combine
+          // into one ripple held at minimum radius; charge raises
+          // thickness, colour and brightness strongly but release
+          // speed only slightly (×1.5 max, was ×6). Charge 1 is
+          // the old ripple. The hold window grows with combo-bar
+          // height (350ms empty → 1600ms full) and frozen
+          // satellites collect one per 20 streak taps, drawn
+          // up to 5, scoring uncapped (fresh ripple: none).
+          RIPPLE_MERGE_WINDOW_MS === 350 &&
+          rippleMergesWithPrevious(0) &&
+          rippleMergesWithPrevious(RIPPLE_MERGE_WINDOW_MS) &&
+          !rippleMergesWithPrevious(RIPPLE_MERGE_WINDOW_MS + 1) &&
+          !rippleMergesWithPrevious(-1) &&
+          rippleMergesWithPrevious(1200, rippleHoldWindowMs(60)) &&
+          !rippleMergesWithPrevious(1200, rippleHoldWindowMs(0)) &&
+          rippleHoldWindowMs(0) === RIPPLE_MERGE_WINDOW_MS &&
+          rippleHoldWindowMs(160) === RIPPLE_HOLD_MAX_MS &&
+          rippleHoldWindowMs(20) > rippleHoldWindowMs(0) &&
+          rippleHoldWindowMs(60) > rippleHoldWindowMs(20) &&
+          rippleHoldWindowMs(110) > rippleHoldWindowMs(60) &&
+          rippleHoldWindowMs(160) > rippleHoldWindowMs(110) &&
+          comboFilledPathFraction(0) === 0 &&
+          Math.abs(comboFilledPathFraction(160) - 1) < 1e-9 &&
+          comboFilledPathFraction(60) > 0.8 &&
+          // Satellites collect per 20 taps merged into the
+          // ripple's own streak; a fresh ripple (1 tap) has
+          // none whatever the bar total is.
+          rippleFrozenCount(0) === 0 && rippleFrozenCount(1) === 0 &&
+          rippleFrozenCount(19) === 0 &&
+          rippleFrozenCount(20) === 1 && rippleFrozenCount(39) === 1 &&
+          rippleFrozenCount(40) === 2 && rippleFrozenCount(60) === 3 &&
+          rippleFrozenCount(80) === 4 && rippleFrozenCount(100) === 5 &&
+          rippleFrozenCount(160) === RIPPLE_FROZEN_MAX &&
+          rippleFrozenCount(400) === RIPPLE_FROZEN_MAX &&
+          rippleFrozenScoringCount(100) === 5 &&
+          rippleFrozenScoringCount(200) === 10 &&
+          rippleFrozenScoringCount(400) === 20 &&
+          // Release shimmer drops 4× as fast as the previous
+          // two-pass rate: eight passes per hold, last arriving
+          // at release; reduced motion a single pass. Iridescent
+          // sheen hue cycles over the pass and sweeps along it.
+          RIPPLE_HOLD_SHIMMER_PASSES === 8 &&
+          rippleHoldShimmerPass(0).pass === 0 &&
+          rippleHoldShimmerPass(0).progress === 0 &&
+          Math.abs(rippleHoldShimmerPass(0.0625).progress - 0.5) < 1e-9 &&
+          rippleHoldShimmerPass(0.125).pass === 1 &&
+          rippleHoldShimmerPass(0.125).progress === 0 &&
+          Math.abs(rippleHoldShimmerPass(0.9375).progress - 0.5) < 1e-9 &&
+          rippleHoldShimmerPass(1).pass === 7 &&
+          rippleHoldShimmerPass(1).progress > 0.99 &&
+          rippleHoldShimmerPass(0.5, true).pass === 0 &&
+          rippleHoldShimmerPass(0.5, true).progress === 0.5 &&
+          iridescentSheenHue(0, 0) === 0 &&
+          iridescentSheenHue(0.5, 0) === 180 &&
+          iridescentSheenHue(0, 1) === 300 &&
+          iridescentSheenHue(1, 0) === 0 &&
+          rippleStreakStyle(1).level === 0 &&
+          rippleStreakStyle(1).thicknessMultiplier === 1 &&
+          rippleStreakStyle(1).alphaMultiplier === 1 &&
+          rippleStreakStyle(1).saturationFloorPercent === 0 &&
+          rippleStreakStyle(1).speedMultiplier === 1 &&
+          rippleStreakStyle(2).thicknessMultiplier >
+            rippleStreakStyle(1).thicknessMultiplier &&
+          rippleStreakStyle(6).thicknessMultiplier >
+            rippleStreakStyle(2).thicknessMultiplier &&
+          rippleStreakStyle(6).alphaMultiplier >
+            rippleStreakStyle(2).alphaMultiplier &&
+          rippleStreakStyle(6).saturationFloorPercent >
+            rippleStreakStyle(2).saturationFloorPercent &&
+          rippleStreakStyle(6).lightnessBoostPercent >
+            rippleStreakStyle(2).lightnessBoostPercent &&
+          rippleStreakStyle(6).speedMultiplier >
+            rippleStreakStyle(2).speedMultiplier &&
+          rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).level === 1 &&
+          rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).thicknessMultiplier === 4 &&
+          rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).speedMultiplier === 1.5 &&
+          rippleStreakStyle(99).level === 1 &&
+          rippleStreakStyle(99).speedMultiplier === 1.5 &&
+          ringHoleAt(0.3, 0) === ringHoleAt(0.3 + (2 * Math.PI) / 13, 0) &&
+          // Solid ring: hit at (50,0), reflected back to x=20.
+          bounceSolid.bounces === 1 && Math.abs(bounceSolid.x - 20) < 0.01 &&
+          Math.abs(bounceSolid.y) < 0.01 &&
+          // Hole: straight through, full 80px, no bounce.
+          bounceHole.bounces === 0 &&
+          Math.abs(Math.hypot(bounceHole.x, bounceHole.y) - 80) < 0.01 &&
+          // Outside tap: reflected off the ring's outside, never in.
+          bounceOutside.bounces === 1 && Math.abs(bounceOutside.x + 60) < 0.01 &&
+          centreContained,
+        `No screen flash on tap (disabled). Shimmers sparse, small and faint: passive virtually none at first (${passiveExpectedPerBeat(0)}/beat → ${passiveExpectedPerBeat(1).toFixed(2)}/beat, roughly halved), top-centred 90° only; tap ejection top 180°, both from the ${SPARKLE_SPAWN_RADIUS_MIN_PX}–${SPARKLE_SPAWN_RADIUS_MAX_PX}px ring trending straight up (tap align ${centre.alignRatePerSec}/s slower than passive ${PASSIVE_SPARKLE_MOTION.alignRatePerSec}/s, wider spread) and spreading out to basically cover the full width by the very top (sim finishing x ${spreadMinX.toFixed(0)}–${spreadMaxX.toFixed(0)}px of 390, worst top y ${spreadWorstTopY.toFixed(0)}). Sizes passive ${PASSIVE_SHIMMER_SIZE_MIN}–${(PASSIVE_SHIMMER_SIZE_MIN + PASSIVE_SHIMMER_SIZE_SPAN).toFixed(2)} / tap ${TAP_SHIMMER_SIZE_MIN}–${(TAP_SHIMMER_SIZE_MIN + TAP_SHIMMER_SIZE_SPAN).toFixed(2)} (was 1.6–4.0 / 2.0–4.9), alpha scale passive ${PASSIVE_SHIMMER_ALPHA} / tap ${TAP_SHIMMER_ALPHA} (was 0.75 / 1.3), cap ${PARTICLE_CAP}. Ejected count scales with taps/sec over trailing 3s, roughly halved: ${slow.count} @⅓tps → ${centre.count} @3tps → ${fast.count} @5tps centre, ${edge.count} edge, 1 outside. Sustain: baseline snapshotted at 3s, ≥90% held → size ×1→×2.6 over 3–15s, brightness/spin tiers at 15/30/45/60s capped 1m (sim 4tps: sustain ${sustain.sustainSec.toFixed(0)}s, tier ${at61.tier}, brightness ×${at61.brightnessScale.toFixed(2)}, spin ${at61.spinRadPerSec.toFixed(1)}rad/s); dropping below 90% breaks it. Shimmers are crumpled faceted leaves/scrunched paper (${shimmerFacetMin}–${shimmerFacetMax} faces at many angles, elongation up to ${shimmerElongationMax.toFixed(1)}×, rainbow hue spread ≥${shimmerHueSpreadMin.toFixed(0)}° across faces) with a jointed-line skeleton (${SHIMMER_JOINT_COUNT} points, 3 rainbow segments with joint nodes, drawn ×${SHIMMER_JOINT_LINE_SCALE} so they read as articulated lines, not dots) tumbling in 3D — faces brighten/darken as they turn and flash a specular sparkle as they catch the light (sim max specular ${maxSpecular.toFixed(2)}, diffuse ${minDiffuse.toFixed(2)}–${maxDiffuse.toFixed(2)} over a tumble), fluttering as they climb, moving 4× as fast (rise centre ${centre.riseSpeedPxPerSec}px/s, passive ${PASSIVE_SPARKLE_MOTION.riseSpeedPxPerSec}px/s; ejection/bias/align/drift/flow/stream all ×4, same paths in a quarter of the time), with life sized from spawn height/rise/align-lag (${travelLife.toFixed(1)}s from y=430 @200px/s) so they reach the very top still visible and fade crossing the top edge. Ripples originate at the tap point at ${RIPPLE_SPEED_PX_PER_SEC}px/s (faster again: 260→160→100→10→100; full path ${centre.rippleDurationSec.toFixed(1)}s @844 uncharged, cap 36). Streak merge: taps within the hold window of the previous tap combine into the same ripple, held at minimum radius while the streak lives and charging by each tap's ripple weight (1–3 by base award, the old staggered echoes folded in; charge also pays soft-ceiling progress toward its +33% ceiling) — thickness ×1→×${rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).thicknessMultiplier}, brightness ×1→×${rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).alphaMultiplier.toFixed(1)}, saturation floor 0→${rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).saturationFloorPercent}%, but release speed only ${RIPPLE_SPEED_PX_PER_SEC}→${RIPPLE_SPEED_PX_PER_SEC * rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).speedMultiplier}px/s at full charge ${RIPPLE_STREAK_FULL_CHARGE} (×${rippleStreakStyle(RIPPLE_STREAK_FULL_CHARGE).speedMultiplier}, lowered substantially from ×6); when the streak breaks it releases from minimum radius at its charged speed. The ripple is NOT visually linked to the border tap-combo bar — no tether, own colour. Instead the bar's height sets the hold window (${rippleHoldWindowMs(0)}ms empty → ${rippleHoldWindowMs(20)}ms bottom filled → ${rippleHoldWindowMs(60)}ms sides filled → ${rippleHoldWindowMs(160)}ms full, so a higher bar lets the ripple build more) and the time before release is a bright shimmer dropping down the bar from its highest filled point (top centre at a full bar) to the bottom centre eight times as fast as the hold (4× the previous two-pass drop) — eight passes per hold, restarted by each tap, the last arriving exactly at release — glowing brighter with an iridescent rainbow sheen line passing through it as it falls (hue cycling over each pass, sweeping head-to-tail; bar canvas capped at 1.25× backing store with a cached static base, static frames skipped and dataset writes throttled, so the drop runs at display rate). Frozen satellites: a fresh ripple starts with none however high the bar is (it used to inherit the bar total and start on multiple rings); a second ripple spawns frozen around the main one at 20 taps merged into its streak, collecting another every further 20, drawn up to ${RIPPLE_FROZEN_MAX} (at 100 streak taps) while scoring satellites keep counting uncapped, sitting at fixed path offsets while held and travelling locked at those offsets on release, fainter/thinner further out, counting toward the crowd and building toward the +33% frozen ceiling, max path ¼ phone height (${centre.rippleMaxRadiusPx}px @844, bounces included), so taps farther than that never reach the target; the ripple is one solid thin line (${RIPPLE_LINE_WIDTH_START_PX}→${RIPPLE_LINE_WIDTH_END_PX}px, was 2.9→0.7px; never dashed/segmented/dimmed), faint (peak alpha ${centre.rippleAlpha} centre, was 0.58) and crowd-coloured — alone it is virtually transparent greyscale (${rippleCrowdStyle(1).saturationPercent}% saturation, ×${rippleCrowdStyle(1).alphaScale.toFixed(2)} alpha), gaining colour and opacity live as more ripples share the screen (${rippleCrowdStyle(6).saturationPercent.toFixed(0)}% sat ×${rippleCrowdStyle(6).alphaScale.toFixed(2)} at 6, full ${rippleCrowdStyle(RIPPLE_CROWD_FULL_COUNT).saturationPercent}% ×1 at ${RIPPLE_CROWD_FULL_COUNT}+), draining back to grey as they expire — and it actually bounces off the invisible award rings — solid ring reflects it (centre ray: hit r=50, back to x=${bounceSolid.x.toFixed(0)}; outside ray reflected to x=${bounceOutside.x.toFixed(0)}, never inside), only the gaps let it through — a 2.5% gap every 7.5% of circumference with 5% solid between gaps, tiled as 13 gaps so it closes exactly (${(holeCount / 720 * 100).toFixed(1)}% open sampled, adjacent rings offset half a cycle) — and the rings themselves are never drawn or lit up. Dead-centre ripple leaks through bullseye gaps out to the first ring (max traced radius ${centreMaxVertexDist.toFixed(1)}px) but the offset adjacent ring reflects it there, so it never passes that ring over the full ¼-height path. Target rings display only via the ◎ rings toggle on the DEV/SYNC sidebar (or Dev → State), drawn with the same gap-every-7.5%/2.5%-gap pattern; the sidebar also carries an always-visible FPS readout and an instant full-reset button. Flow: shimmers ride one shared current (shimmerFlowInto — coherent sway ≤${SHIMMER_FLOW_SWAY_MAX_PX}px/bob ≤${SHIMMER_FLOW_BOB_MAX_PX}px, oscillating sideways current ≤${SHIMMER_FLOW_CURRENT_MAX_PX_PER_SEC}px/s, gentle ${SHIMMER_FLOW_UPDRAFT_PX_PER_SEC}px/s updraft; sim neighbour diff ${flowNeighbourDiff.toFixed(2)}, 3s evolution ${flowTimeDiff.toFixed(1)}px, mean updraft ${(flowUpdraftSum / flowSamples).toFixed(1)}px/s), tumble eased by the gust, and tap bursts stream out over ~0.05s as a ribbon (delays ${streamFirst.toFixed(2)}–${streamLast.toFixed(2)}s) instead of one clump — spread landing preserved within the bounded sway (sim above includes the current). Higher fps: allocation-free shimmer rendering (one rotation matrix per shimmer, matrix err ${matrixErr.toExponential(1)}; scratch buffers; crease strokes only on large scraps), ripples sampled into a reusable buffer (err ${intoErr.toExponential(1)}) with ray stride 1/2/3 by crowd (${rippleRayStride(14)}/${rippleRayStride(15)}/${rippleRayStride(29)}) and glow as an under-stroke instead of shadowBlur (also removed from the combo bar), opaque main canvas with cached viewport size and adaptive render resolution stepping down only while vsync is missed, and the explosion shader uncapped from ~30fps to display rate under its adaptive resolution.`);
     }
     {
       const back = roomBackCorners({ cx: 195, cy: 388, backHW: 390 * ROOM_PERSPECTIVE.backHalfWidthFraction, backHH: 844 * ROOM_PERSPECTIVE.backHalfHeightFraction, tilt: 0 });
@@ -1164,15 +2095,21 @@ export function DevDrawer(props: DevDrawerProps) {
       const bottom = side(back[3]!, back[2]!);
       const left = side(back[0]!, back[3]!);
       const right = side(back[1]!, back[2]!);
-      check("Room perspective: bigger, more distant, lowered orthogonality",
+      check("Room perspective: standard cube room in the distance, no rotation",
         ROOM_PERSPECTIVE.backHalfWidthFraction < ROOM_PERSPECTIVE.previousBackFraction &&
           ROOM_PERSPECTIVE.backHalfHeightFraction < ROOM_PERSPECTIVE.previousBackFraction &&
-          Math.abs(top - bottom) > 4 && Math.abs(left - right) > 4 &&
-          back[0]![1] !== back[1]![1] && back[3]![1] !== back[2]![1] &&
-          near.some(([x, y]) => x < -40 || x > 430 || y < -40 || y > 884) &&
+          // True rectangle: equal opposite sides, horizontal
+          // top/bottom, vertical sides — no skew, no rotation.
+          Math.abs(top - bottom) < 1e-9 && Math.abs(left - right) < 1e-9 &&
+          back[0]![1] === back[1]![1] && back[3]![1] === back[2]![1] &&
+          back[0]![0] === back[3]![0] && back[1]![0] === back[2]![0] &&
+          // Near opening symmetric about the centre, overflowing.
+          near[0]![0] === 390 - near[1]![0] && near[0]![1] === 844 - near[3]![1] &&
+          near[0]![0] < 0 && near[1]![0] > 390 &&
           backTopDown[0]![0] === 95 && backTopDown[0]![1] === 288 &&
-          backTopDown[2]![0] === 295 && backTopDown[2]![1] === 488,
-        `Back wall half-extents ${ROOM_PERSPECTIVE.backHalfWidthFraction * 100}%W/${ROOM_PERSPECTIVE.backHalfHeightFraction * 100}%H (was 30/30: farther), near opening overflows frame asymmetrically, depth frames stretch walls (bigger volume). Back quad skewed: top ${top.toFixed(0)}px vs bottom ${bottom.toFixed(0)}px, left ${left.toFixed(0)}px vs right ${right.toFixed(0)}px, slanted top/bottom edges — no right angles. Skew fades to exact rectangle top-down for ILY; target centre/scoring untouched.`);
+          backTopDown[2]![0] === 295 && backTopDown[2]![1] === 488 &&
+          !("roll" in cameraGait(0.5, 140, 1, false)),
+        `Standard cube-shaped room in the distance: back wall a true rectangle (top=bottom ${top.toFixed(0)}px, left=right ${left.toFixed(0)}px, horizontal/vertical edges, right angles), half-extents ${ROOM_PERSPECTIVE.backHalfWidthFraction * 100}%W/${ROOM_PERSPECTIVE.backHalfHeightFraction * 100}%H (was 30/30: farther), near opening symmetric and overflowing the frame evenly, depth frames rectangles. Skew/lowered orthogonality and camera roll rotation removed; target centre/scoring untouched.`);
     }
     {
       const at20 = comboSegmentPercents(20);
@@ -1269,9 +2206,9 @@ export function DevDrawer(props: DevDrawerProps) {
     check("Navigation taxonomy + Destinations",
       DESTINATIONS.length >= 18 && DESTINATIONS.every((d) => d.area && d.stage && d.scenes.length > 0),
       `${DESTINATIONS.length} Destinations grouped Area → Stage, each with Scenes/Beats; Connector Scenes/Crossroads: ${(data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length}.`);
-    check("Navigation graph + authoring records",
+    check("Navigation runtime records (Atlas owns authoring)",
       Array.isArray(data.progressionRoutes) && Array.isArray(data.progressionScenes),
-      `Navigation graph: ${DESTINATIONS.length} Destinations, ${(data.progressionRoutes ?? []).length} custom Routes, ${(data.progressionScenes ?? []).filter((r) => r.kind === "puzzle").length} puzzle requests; authoring actions are owner-gated server-side.`);
+      `NAV drawer lives in Dev → Navigation (journey/jump/preview only): ${DESTINATIONS.filter((d) => !d.planned).length} built Destinations, ${(data.progressionScenes ?? []).filter((r) => r.kind === "connector" || r.kind === "crossroad").length} connector records (${(data.progressionScenes ?? []).filter((r) => r.status === "accepted").length} accepted, travelled at runtime). Tree/graph/overview/generate/editor/planned/custom-Routes/puzzle-requests are ILY Atlas, removed from ILY; record writes stay owner-gated server actions for Atlas instructions.`);
     check("Astral navigation puzzle scene",
       DESTINATIONS.some((d) => d.id === "astral-plane" && d.scenes.some((x) => x.interaction === "crossroad choice")),
       "Astral journey Scenes include drift/clusters/approach, the Crossroad fork, both branch Scenes and merge before the tiny planet.");
@@ -1301,6 +2238,180 @@ export function DevDrawer(props: DevDrawerProps) {
       drawerRect
         ? `${bottomFullscreen ? "fullscreen" : "fixed"} drawer ${Math.round(drawerRect.width)}x${Math.round(drawerRect.height)} in ${window.innerWidth}x${window.innerHeight} viewport; sidebar 30% / bottom 30% / content 70x70 otherwise.`
         : "Bottom drawer element not found.");
+    {
+      const zero = upgradeEffects(emptyUpgradeTiers());
+      const maxed = upgradeEffects({
+        bounce: 3, bar: 3, frozen: 3, charge: 3, shimmer: 3, ripple: 3,
+        lens: 1,
+      });
+      const pacing = upgradePacing();
+      check("Shimmer upgrades: branches, costs, effects, pacing",
+        UPGRADE_BRANCHES.length === 6 &&
+          UPGRADE_BRANCHES.every((b) => b.tiers.length === 3) &&
+          JSON.stringify([...UPGRADE_COSTS]) === "[5,15,40]" &&
+          zero.bounceTauHits === 35 &&
+          zero.barCeilingPercent === 34 && zero.barTauUnits === 90 &&
+          zero.frozenCeilingPercent === 33 && zero.frozenVisualMax === 5 &&
+          zero.chargeCeilingPercent === 33 && zero.chargeTau === 150 &&
+          maxed.bounceTauHits === 18 &&
+          maxed.barCeilingPercent === 68 && maxed.barTauUnits === 45 &&
+          maxed.frozenCeilingPercent === 66 &&
+          maxed.chargeCeilingPercent === 66 && maxed.chargeTau === 75 &&
+          maxed.bounceHitRadiusMultiplier === 3 &&
+          maxed.barGraceMultiplier === 1.5 && maxed.barDecayMultiplier === 0.65 &&
+          maxed.frozenStepTaps === 15 && maxed.frozenVisualMax === 6 &&
+          // Max Prism at streak 200, all hits, full bar:
+          // bounce 100 (tau 18), bar 67/68, frozen 65/66
+          // (13 satellites step 15), charge 66/66 — +298%
+          // approaching the +300% roaming ceiling.
+          approachBonus({
+            bounceHit: true, consecutiveBounceHits: 200,
+            comboTotal: 160, streakTaps: 200,
+            frozenCount: rippleFrozenScoringCount(200, maxed.frozenStepTaps),
+            charge: 800,
+            bounceTauHits: maxed.bounceTauHits,
+            barCeilingPercent: maxed.barCeilingPercent,
+            barTauUnits: maxed.barTauUnits,
+            frozenCeilingPercent: maxed.frozenCeilingPercent,
+            frozenTauSatellites: maxed.frozenTauSatellites,
+            chargeCeilingPercent: maxed.chargeCeilingPercent,
+            chargeTau: maxed.chargeTau,
+          }).totalPercent === 100 + 67 + 65 + 66 &&
+          maxed.rippleHoldBonusMs === 150 &&
+          rippleHoldWindowMs(0, maxed.rippleHoldBonusMs) ===
+            rippleHoldWindowMs(0) + 150 &&
+          shimmerCreditHundredths({ baseAward: 0, award: 0 }) === 0 &&
+          shimmerCreditHundredths({ baseAward: 1.8, award: 1.8 }) === 10 &&
+          // Milestone progress does not mint: credit reads
+          // bonusProgress, not award − base.
+          shimmerCreditHundredths({
+            baseAward: 0.66, award: 1.69, bonusProgress: 0.469,
+          }) === 31 &&
+          shimmerCreditHundredths({ baseAward: 1, award: 1.36 }) === 24 &&
+          shimmerCreditHundredths({
+            baseAward: 1, award: 1.36, earningsMultiplier: 1.25,
+          }) === 30 &&
+          pacing.firstUnlockTap >= 30 && pacing.firstUnlockTap <= 36 &&
+          pacing.tapsPerRun >= 180 && pacing.tapsPerRun <= 192 &&
+          pacing.totalCost === 360 &&
+          LENS_COST === 5 && zero.lens === false && maxed.lens === true &&
+          LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT === true &&
+          normalizeUpgradeTiers({ lens: 7 }).lens === 1 &&
+          normalizeUpgradeTiers({}).lens === 0 &&
+          pacing.shimmerPerRun >= 55 && pacing.shimmerPerRun <= 75,
+        `Shimmer: 1.50 bonus-progress = 1 Shimmer (bullseye +0.10 Shimmer drop; Shimmer III ×1.25; milestone multiplier does not mint). Six branches × 3 tiers at 5/15/40, Bounce I free with the Prism, plus the Lens at the centre for 5 (360 to max everything). Centre-ring first talents are skills, acquired like the Prism by tapping a prism shard: Bounce (top centre) sockets on Prism acquisition, then Bar/Frozen/Charge/Shimmer/Ripple clockwise, one prism shard each at 5 Shimmer held/spent; tier II/III bought from the tree, tier-I menu buys refused server-side. Reference run: first tier ~tap ${pacing.firstUnlockTap}, ~${pacing.shimmerPerRun} Shimmer per fresh 360 run (${pacing.tapsPerRun} taps), ~${pacing.runsToMaxAll.toFixed(1)} runs to max. Soft ceilings: +200/+100% roaming/late zero upgrades, branches double bar/frozen/charge ceilings and shrink taus for +300/+200% maxed (all-upgrades streak-200 bonus +298% checked). Prism hidden at first: after the first Shimmer gathers (5 held per skill), a prism shard has a 5% chance per counted tap to appear with the rainbow shimmers coming from near the dot, rising with them ~9s before drifting out of reach and re-rolling on later taps — a distinct, superior crystal version of the rainbow shimmers (12 ordered-spectrum faces, white-hot core, satellite mini-shards) and tapping it unlocks the Prism (persisted, buy gated server-side until then; pre-shard rows with tiers/lifetime>=5 stay unlocked), shown as a minimal icon talent tree — six branches from a central prism, outer nodes joined into two triangles, tap a node for detail/buy. Renamed just Prism; before the Lens only each branch's next talent is visible (beyond-next nodes are faint placeholders, spokes stop at the next node), and the Lens (centre, 5) turns Prism into a lens — aperture lens icon, gold double border, "upgraded" symbol on pill/panel/centre — revealing the whole tree including yet-to-be-unlocked talents plus per-tap earning values (award/base/bonus%/Shimmer credit/streak/milestone, live on the pill and in the panel, fed by dark-room/astral/chain tappers) — and the streak only ever shows through the Lens (dark-room milestone pill, astral milestone hint and chain-tapper status are all Lens-gated). During development the Lens is on by default for the owner (LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT, unpersisted/uncharged, labelled dev-default; non-owners unlock/fit normally; set false for release). Prism applies and Shimmer earns in every tapper layer — dark room, astral, rainforest, Wonderland, Caldera Minima, Tiny Temple. Tiers persist across resets (upgrade_state outside reset scope); story completable with zero.`);
+      check("Astral tapper merge: special stars + sign stacking",
+        astralSignStacks(0) === 0 && astralSignStacks(18) === 1 &&
+          astralSignStacks(54) === 7 && astralSignStacks(84) === 8 &&
+          astralSignStacks(135) === 9 && astralSignStacks(159) === 10 &&
+          astralSignStacks(160) === 10 &&
+          astralLitSigns(160).length === 10 &&
+          astralSpecialStarKind(0, null).id === "drift" &&
+          astralSpecialStarKind(20, null).id === "sign" &&
+          astralSpecialStarKind(60, null).id === "destination" &&
+          astralSpecialStarKind(84, null).id === "fork" &&
+          astralSpecialStarKind(90, "rose").id === "rose" &&
+          astralSpecialStarKind(90, "pearl").id === "pearl" &&
+          astralSpecialStarKind(140, "rose").id === "orbit" &&
+          astralSpecialStarKind(159, "rose").id === "house" &&
+          approachBonus({
+            bounceHit: true, consecutiveBounceHits: 1,
+            comboTotal: 160, frozenCount: 6, charge: 30,
+            signStacks: 10, bounceTauHits: 18, barCeilingPercent: 68,
+            barTauUnits: 45, frozenCeilingPercent: 66,
+            frozenTauSatellites: 3, chargeCeilingPercent: 66,
+            chargeTau: 75,
+          }).totalPercent === 5 + 66 + 57 + 21 + 10,
+        "Astral plane = dark-room tapper in space: rings centred on the orbiting special star (drift/sign/destination/fork/rose-bloom/pearl/orbit/house), same base awards, bar/frozen/charge/upgrades/Shimmer. Constellation signs light as figures complete (18/24/30/36/42/48/54/84/135/159), +1% each stacking to +10%; soft-ceiling bonus +300/+200% maxed roaming/late (+159% in the all-upgrades probe incl. signs, streak milestones on top). Prism upgrades apply and Shimmer earns here as in every tapper layer. Journey is 160 progress (fractional awards), fork gate 84.99 and house gate 159.99 unskippable; decoys break streak, no award.");
+      const cueIds = STORY_STAGES.flatMap((s) => s.cues.map((c) => c.id));
+      const exported = buildStoryExport([]);
+      check("Story narration: every stage, registry, export",
+        STORY_STAGES.length === 8 &&
+          STORY_STAGES.every((s) => s.cues.length > 0) &&
+          new Set(cueIds).size === cueIds.length &&
+          BEATS.every((beat, i) =>
+            resolveStoryCue(`beat-${i}-narration`, []) === beat.narration) &&
+          resolveStoryCue("astral-sign-lit", [
+            { ckey: "story:astral-sign-lit", value: "edited", enabled: true },
+          ]) === "edited" &&
+          resolveStoryCue("astral-sign-lit", [
+            { ckey: "story:astral-sign-lit", value: "", enabled: false },
+          ]) === null &&
+          exported.format === "ily-story" && exported.version === 1 &&
+          exported.stages.length === 8 &&
+          exported.openingNarrationSets.length === 21 &&
+          exported.openingNarrationSets[0]!.lines.length === 24,
+        `Narration in every stage: ${cueIds.length} cues across ${STORY_STAGES.length} stages (opening/revelation/surgery/astral/nested+rainforest/organ zones/reef-memories-coupons/finale). Managed in Dev → Content → Story (story:<cue-id> overrides, disable, restore, JSON download); exportStory action returns the same registry for the Atlas Story tab.`);
+      check("Rainforest + Wonderland tappers after the Kafka house",
+        RAINFOREST_TOTAL === 120 && WONDERLAND_TOTAL === 90 &&
+          wonderlandSegment(0).id === "rabbit-hole" &&
+          wonderlandSegment(30).id === "tea-party" &&
+          wonderlandSegment(60).id === "queens-garden" &&
+          rainforestSegment(0).id === "canopy" &&
+          rainforestSegment(30).id === "understory" &&
+          rainforestSegment(70).id === "river" &&
+          rainforestSegment(100).id === "clearing" &&
+          (() => {
+            const a = fireflyPosition(3.3, null, true);
+            const b = fireflyPosition(9.9, null, true);
+            return a.x === b.x && a.y === b.y &&
+              a.x >= 0.12 && a.x <= 0.88 && a.y >= 0.18 && a.y <= 0.8;
+          })() &&
+          // Abstract Wonderland models: palette/morph morph
+          // continuously, core grows monotonically, warped
+          // rings stay closed and bounded, streaks stay in
+          // cycle/alpha range, backing store capped.
+          WONDERLAND_RENDERER === "abstract-v2" &&
+          WONDERLAND_DPR_CAP === 1.25 &&
+          (() => {
+            const hueDiff = (x: number, y: number) =>
+              Math.abs(((y - x + 540) % 360) - 180);
+            for (let p = 0; p < 90; p += 0.5) {
+              const here = wonderlandPalette(p);
+              const next = wonderlandPalette(p + 0.5);
+              if (hueDiff(here.a, next.a) > 7 ||
+                  hueDiff(here.b, next.b) > 7 ||
+                  hueDiff(here.c, next.c) > 7) return false;
+              if (wonderlandMorph(p + 0.5).core <
+                  wonderlandMorph(p).core) return false;
+            }
+            const start = wonderlandRingPoint(100, 100, 80, 0, 0.16, 1.3, 0.86);
+            const end = wonderlandRingPoint(
+              100, 100, 80, Math.PI * 2, 0.16, 1.3, 0.86);
+            if (Math.hypot(start.x - end.x, start.y - end.y) > 1e-9) {
+              return false;
+            }
+            for (let k = 0; k < 72; k++) {
+              const pt = wonderlandRingPoint(
+                100, 100, 80, (k / 72) * Math.PI * 2, 0.16, 1.3, 0.86);
+              if (pt.r < 80 * (1 - 1.55 * 0.16) - 1e-9 ||
+                  pt.r > 80 * (1 + 1.55 * 0.16) + 1e-9) return false;
+            }
+            for (let i = 0; i < 120; i++) {
+              const streak = wonderlandStreak(i, 7.7, 0.5);
+              if (streak.cycle < 0 || streak.cycle >= 1 ||
+                  streak.alpha < 0 || streak.alpha > 0.55 ||
+                  streak.radius01 < 0 || streak.radius01 > 1) return false;
+            }
+            return wonderlandPalette(0).a === 272 &&
+              wonderlandPalette(60).a === 338 &&
+              wonderlandMorph(0).petals === 0 &&
+              wonderlandMorph(90).petals === 1 &&
+              wonderlandMorph(90).core === 1;
+          })(),
+        "After the Kafka house: rainforest tapper, 120 progress (canopy 0–30, understory 30–70, river 70–100, clearing 100–120), then Wonderland — abstract psychedelic tapper between Terrarium and Caldera, 90 progress (down the rabbit hole 0–30, mad tea party 30–60, queen's garden 60–90), rebuilt at astral quality: deep ground, colour fields, warped tunnel rings, spiral dot arms, contour ribbons, wireframe shards, radial streaks/dust, destination core opening into a petal rose-window, Cheshire grin as gradient light with diffraction eyes and moonlets; palette/geometry morph continuously by segment, canvas capped 1.25x, no shadowBlur — then Caldera Minima. Same rings/base awards/bonus/Prism/Shimmer as dark room + astral; targets hop away on hits, warped ripples + frozen rings, palette shimmers. Progress persists server (house_journey.rainforest_hundredths / wonderland_hundredths, monotonic) + local; reload resumes mid-stage (already into Caldera = grandfathered past Wonderland); owner reset clears both, upgrades kept. Owner Astral pill beside Restart jumps to astral step 0 as a non-persisting preview.");
+    }
+    check("FPS benchmark frame stats (raw rAF deltas)",
+      (() => {
+        const s = frameStats([...Array(99).fill(10), 100]);
+        return s !== null && s.frames === 100 &&
+          Math.abs(s.avgFps - 1000 / 10.9) < 0.01 &&
+          s.medianMs === 10 && s.p95Ms === 10 && s.p99Ms === 10 &&
+          s.worstMs === 100 && Math.abs(s.low1Fps - 10) < 0.01 &&
+          s.refreshHzEst === 100 && s.droppedFrames === 9 &&
+          s.over33_3Ms === 1 && frameStats([]) === null;
+      })(),
+      "Dev → FPS benchmark: six scripted loads (idle room, tapping 6/s, saturated 18/s, astral 6/s, Wonderland 6/s, explosion loop) on the real scenes full-screen, synthetic detail-1 clicks on the tap surfaces, 0.4s settle + 1s warmup + 5s measure, raw rAF deltas → avg fps, median/p95/p99 ms, 1% low, worst, dropped vs estimated refresh, jank counts, render scale (canvas backing vs CSS). Copyable/downloadable JSON with raw deltas. Sandboxed: persistence suppressed, ily-* localStorage snapshotted/restored, scene restored, vibration stubbed.");
     try {
       const server = await api.devTests({});
       results.push(...server.results);
@@ -1331,22 +2442,22 @@ export function DevDrawer(props: DevDrawerProps) {
   const approachReadout =
     `approach target 75%: progress ${telemetry.progress.toFixed(1)}/${telemetry.requiredProgress} · ` +
     `physical taps ${telemetry.physicalTaps} · last award ${telemetry.lastAward ?? "—"}` +
+    `${telemetry.lastBaseAward != null ? ` (base ${telemetry.lastBaseAward} × ${telemetry.lastBonus ? (1 + telemetry.lastBonus.totalPercent / 100).toFixed(2) : "1.00"} × milestone ${telemetry.lastBonus?.milestoneMultiplier ?? 1}: bounce +${telemetry.lastBonus?.bouncePercent ?? 0}%${telemetry.lastBounceHit ? ` HIT×${telemetry.lastBonus?.consecutiveBounceHits ?? 0}` : ""} · bar +${telemetry.lastBonus?.barPercent ?? 0}% @${telemetry.lastComboTotal?.toFixed(0) ?? "—"}/160 · frozen +${telemetry.lastBonus?.frozenPercent ?? 0}% · charge +${telemetry.lastBonus?.chargePercent ?? 0}% · streak ${telemetry.lastStreakTaps ?? 0})` : ""}` +
     `${telemetry.keyboardAward && telemetry.lastAward !== null ? " (keyboard)" : ""} · ` +
     `last distance ${telemetry.lastDistancePx === null ? "—" : `${telemetry.lastDistancePx.toFixed(2)}px (${telemetry.lastDistancePercentWidth?.toFixed(3)}% width)`} · ` +
     `centre ${telemetry.centreX === null ? "—" : `(${telemetry.centreX.toFixed(1)}, ${telemetry.centreY?.toFixed(1)})`} · ` +
     `scene ${telemetryWidth}x${telemetry.viewportHeight ?? window.innerHeight} · ` +
     `diameters ${[...APPROACH_TARGET_RINGS].reverse().map((ring) =>
-      `${ring.diameterPercent}%=${approachTargetDiameterPx(ring.diameterPercent, telemetryWidth).toFixed(2)}px/+${ring.award}`).join(" · ")} · ` +
-    `counts ${APPROACH_TARGET_AWARDS.map((award) =>
+      `${ring.diameterPercent}%=${approachTargetDiameterPx(ring.diameterPercent, telemetryWidth).toFixed(2)}px/base+${ring.award}`).join(" · ")} · ` +
+    `base counts ${APPROACH_TARGET_AWARDS.map((award) =>
       `+${award}:${telemetry.awardCounts[String(award)] ?? 0}`).join(" ")} · ` +
     `particles: passive ~${passiveExpectedPerBeat(telemetry.requiredProgress ? telemetry.progress / telemetry.requiredProgress : 0).toFixed(2)}/beat top-90° · tap #${telemetry.particleTapNumber ?? 0} ` +
-    `flash p=${telemetry.particleFlashProbability?.toFixed(4) ?? "1"}${telemetry.particleFlash ? " FLASHED" : ""} · ` +
     `r=${telemetry.particleR?.toFixed(3) ?? "—"} count=${telemetry.particleCount ?? "—"} top-180° ` +
-    `ring ${telemetry.particleSpawnRadiusMinPx ?? "—"}–${telemetry.particleSpawnRadiusMaxPx ?? "—"}px rise=${telemetry.particleUpwardVelocity?.toFixed(0) ?? "—"}px/s ripples=${telemetry.particleRippleCount ?? "—"} from tap point, reach ¼H vel=${telemetry.particleVelocity?.toFixed(0) ?? "—"}px/s` +
-    `${telemetry.particleOutside ? " OUTSIDE (3-particle edge burst)" : ""} · ` +
+    `ring ${telemetry.particleSpawnRadiusMinPx ?? "—"}–${telemetry.particleSpawnRadiusMaxPx ?? "—"}px rise=${telemetry.particleUpwardVelocity?.toFixed(0) ?? "—"}px/s ripple weight=${telemetry.particleRippleCount ?? "—"} charge=${telemetry.particleRippleCharge ?? "—"}${telemetry.particleRippleMerged ? " MERGED" : ""} frozen=${telemetry.particleRippleFrozen ?? "—"}/5 hold=${telemetry.particleRippleHoldMs ?? "—"}ms from tap point, reach ¼H vel=${telemetry.particleVelocity?.toFixed(0) ?? "—"}px/s` +
+    `${telemetry.particleOutside ? " OUTSIDE (1-particle edge burst)" : ""} · ` +
     `rate=${telemetry.particleTapsPerSecond?.toFixed(2) ?? "—"}tps/3s sustain=${telemetry.particleSustainSec?.toFixed(1) ?? "—"}s baseline=${telemetry.particleBaselineTps?.toFixed(2) ?? "measuring"} ` +
     `size×${telemetry.particleSizeScale?.toFixed(2) ?? "1"} bright×${telemetry.particleBrightnessScale?.toFixed(2) ?? "1"} spin=${telemetry.particleSpinRadPerSec?.toFixed(1) ?? "0.6"}rad/s tier=${telemetry.particleSustainTier ?? 0} · ` +
-    `formula count=min(44, round((8+6×tps₃)×(1−0.5r))), outer=${props.devParams.outerDiameterPercent}%`;
+    `formula count=min(22, round((4+3×tps₃)×(1−0.5r))), outer=${props.devParams.outerDiameterPercent}%`;
   const comboReadout =
     `tap combo: ${comboSnapshot.totalUnits.toFixed(1)}/160 units · ` +
     `bottom ${comboSnapshot.percents.bottom.toFixed(1)}% · sides ${comboSnapshot.percents.sides.toFixed(1)}% · top ${comboSnapshot.percents.top.toFixed(1)}% · ` +
@@ -1401,10 +2512,6 @@ export function DevDrawer(props: DevDrawerProps) {
       beat: data.beat,
     });
   const badge = (node: NavNode): string | null => {
-    if (node.recordKey) {
-      const r = (data.progressionScenes ?? []).find((x) => x.ckey === node.recordKey);
-      return r ? (r.status === "accepted" ? "accepted" : r.status) : null;
-    }
     if (node.destId && node.view === "destination") {
       const dest = DESTINATIONS.find((d) => d.id === node.destId);
       return dest ? statusForDestination(dest) : null;
@@ -1413,20 +2520,11 @@ export function DevDrawer(props: DevDrawerProps) {
       const r = (data.progressionScenes ?? []).find((x) => x.ckey === `scene:${node.sceneId}`);
       if (r) return r.status;
     }
-    if (node.planned) return "planned";
     if (node.loc) {
       if (props.introDone && props.locationLabel === node.loc) return "● here";
       return data.discovered.includes(node.loc) ? "✓" : "○";
     }
     if (node.id === "navigation") return `${progressPct}%`;
-    if (node.id === "routes") return `${(data.progressionRoutes ?? []).length}`;
-    if (node.id === "puzzle-requests") {
-      return `${(data.progressionScenes ?? []).filter((r) => r.kind === "puzzle").length}`;
-    }
-    if (node.id === "connectors") {
-      const n = (data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length;
-      return n ? `${n}` : "0";
-    }
     if (node.id === "puzzle-surgery") return props.introDone ? "✓" : "●";
     if (node.scene === "finale" && data.finale) return "✓";
     if (sceneIsCurrent(node)) return "●";
@@ -1475,26 +2573,6 @@ export function DevDrawer(props: DevDrawerProps) {
 
   return (
     <>
-      {open && previewRecord && (
-        <div data-tap-combo="exclude" className="fixed z-[65]" style={{ left: "30vw", top: 0, width: "70vw", height: "70dvh" }}>
-          <ConnectorPlayer
-            scene={previewRecord}
-            preview
-            onClose={() => setPreviewRecord(null)}
-            onComplete={(branch) => {
-              setPreviewRecord(null);
-              if (branch) {
-                const dest = DESTINATIONS.find((d) => d.id === branch);
-                props.setNotice(`Crossroad branch taken → ${destinationTitle(branch)}`);
-                if (dest?.scenes[0]) jump(dest.scenes[0].jump);
-                selectNodeById(`dest:${branch}`, false);
-              } else {
-                props.setNotice(`Connector Scene complete: ${previewRecord.title} → ${destinationTitle(previewRecord.toDestination)}`);
-              }
-            }}
-          />
-        </div>
-      )}
       {/* The one DEV tab: collapses the whole console into itself. */}
       <button
         type="button"
@@ -1641,21 +2719,24 @@ export function DevDrawer(props: DevDrawerProps) {
               </div>
             )}
 
-            {(view === "navigation-graph" || view === "navigation-overview" ||
-              view === "navigation-terminology" || view === "navigation-generate" ||
-              view === "destination" || view === "scene" || view === "record") && (
-              <NavigationPanel
-                records={data.progressionScenes ?? []}
-                routes={data.progressionRoutes ?? []}
-                statusFor={statusForDestination}
-                mode={navMode}
-                setMode={setNavMode}
+            {(view === "navigation" || view === "destination" ||
+              view === "scene") && (
+              <NavigationDrawer
+                discovered={data.discovered}
+                beat={data.beat}
+                finale={data.finale}
+                introDone={props.introDone}
+                locationLabel={props.locationLabel}
+                approachStep={data.approachStep}
+                astralStep={data.astralJourney.step}
+                checkpoint={data.astralJourney.checkpoint}
+                houseRoom={data.houseJourney.room}
+                houseCompleted={data.houseJourney.completed}
+                progressionScenes={data.progressionScenes ?? []}
                 selection={navSelection}
                 setSelection={setNavSelection}
-                onModeTab={syncSidebarToModeTab}
                 onSelectionChange={syncSidebarToSelection}
                 onJump={jump}
-                onPreviewRecord={setPreviewRecord}
                 refresh={props.refresh}
                 setNotice={props.setNotice}
                 footer={(
@@ -1680,28 +2761,6 @@ export function DevDrawer(props: DevDrawerProps) {
               />
             )}
 
-            {view === "planned" && (
-              <div className="space-y-3">
-                <p className="text-xs text-pink-200/80">
-                  Planned, not built yet: the Spine Zone Destination and future puzzles
-                  slot into Navigation → Puzzles as they land. Surgery and the astral
-                  navigation puzzle are live nested puzzle Scenes.
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" className={btn}
-                    onClick={() => selectNodeById("puzzle-surgery")}>Surgery puzzle</button>
-                  <button type="button" className={btn}
-                    onClick={() => selectNodeById("puzzle-astral")}>Astral journey + fork</button>
-                  <button type="button" className={btn}
-                    onClick={() => selectNodeById("dest:spine", false)}>Spine Zone Destination</button>
-                  <button type="button" className={btn}
-                    onClick={() => selectNodeById("navigation-generate", false)}>
-                    Generate Connector Scenes
-                  </button>
-                </div>
-              </div>
-            )}
-
             {view === "state" && (
               <div className="space-y-4">
                 <div className="rounded-2xl bg-white/[0.05] p-3">
@@ -1709,6 +2768,11 @@ export function DevDrawer(props: DevDrawerProps) {
                   <p className="mt-1 text-xs leading-relaxed text-pink-100/90" role="status">
                     {approachReadout}
                   </p>
+                  <label className="mt-2 flex items-center gap-2 text-xs font-semibold">
+                    <input type="checkbox" checked={props.devParams.showTargetRings}
+                      onChange={(e) => props.setDevParams((prev) => ({ ...prev, showTargetRings: e.target.checked }))} />
+                    ◎ Display target rings in the dark room
+                  </label>
                   <div className="mt-2 overflow-x-auto">
                     <table className="w-full text-left text-[11px] tabular-nums text-pink-100/90">
                       <caption className="sr-only">
@@ -1718,7 +2782,7 @@ export function DevDrawer(props: DevDrawerProps) {
                         <tr className="text-pink-300/90">
                           <th scope="col" className="py-1 pr-2 font-bold">Centred diameter</th>
                           <th scope="col" className="py-1 pr-2 font-bold">At current width</th>
-                          <th scope="col" className="py-1 pr-2 font-bold">Award</th>
+                          <th scope="col" className="py-1 pr-2 font-bold">Base award</th>
                           <th scope="col" className="py-1 pr-2 font-bold">Session count</th>
                           <th scope="col" className="py-1 font-bold">Share</th>
                         </tr>
@@ -1757,12 +2821,16 @@ export function DevDrawer(props: DevDrawerProps) {
                     </table>
                   </div>
                   <p className="mt-2 text-[11px] leading-relaxed text-pink-200/75">
-                    Expected at 75%, aiming at the centre, 5 physical taps/sec:{" "}
+                    Expected base at 75%, aiming at the centre, 5 physical taps/sec:{" "}
                     {APPROACH_FOCUS_MODEL.map((model) =>
                       `${model.label} ${model.progressPerTap.toFixed(3)}/tap · ${model.progressCpsAt5Taps.toFixed(2)} CPS`,
                     ).join(" · ")}.
+                    Final award = base × (1 + bonus%/100) × streak milestone (×1.25 @50, ×1.5 @100, ×2 @200):
+                    soft ceilings +200% roaming / +100% late zero upgrades (+300/+200% max Prism) — bounce
+                    ceiling 100 by consecutive hits, bar 34, frozen 33 (5 drawn), charge 33, each saturating
+                    exponentially. Ball is a bonus extra: tap it 10 times to rotate two big hoops in, hold/drag to throw through both (flat +0.25/hoop, +0.12 direct dot hit, no Shimmer), then it disappears for 20 taps and repeats 20% smaller — tapping the dot earns.
                     Each physical tap still counts once for tap-combo, whatever it awards.
-                    Enable “Show hitboxes” in Audio &amp; Visual to draw the exact rings.
+                    Toggle “Display target rings” above (or the ◎ rings button on the DEV/SYNC sidebar) to draw the exact rings; “Show hitboxes” in Audio &amp; Visual adds labels.
                   </p>
                 </div>
                 <div className="rounded-2xl bg-white/[0.05] p-3">
@@ -2198,6 +3266,14 @@ export function DevDrawer(props: DevDrawerProps) {
               </div>
             )}
 
+            {view === "content-story" && (
+              <StoryManager
+                overrides={data.contentOverrides}
+                refresh={props.refresh}
+                setNotice={props.setNotice}
+              />
+            )}
+
             {view === "content-media" && (
               <div className="space-y-3">
                 {MEMORIES.map((m) => {
@@ -2266,7 +3342,7 @@ export function DevDrawer(props: DevDrawerProps) {
 
             {view === "audiovisual" && (
               <div className="space-y-3">
-                {slider("baseTaps", "Base required approach progress", 17, 300, 1)}
+                {slider("baseTaps", "Base required approach progress", 17, 400, 1)}
                 {slider("glimmerRate", "Glimmer rate", 0, 3, 0.1)}
                 {slider("outerDiameterPercent", "Outer border diameter % (particle scale)", 25, 100, 5)}
                 {slider("glimmerBrightness", "Glimmer brightness", 0, 3, 0.1)}
@@ -2307,9 +3383,14 @@ export function DevDrawer(props: DevDrawerProps) {
                   Reduced motion
                 </label>
                 <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input type="checkbox" checked={props.devParams.showTargetRings}
+                    onChange={(e) => props.setDevParams((prev) => ({ ...prev, showTargetRings: e.target.checked }))} />
+                  ◎ Display target rings (dark room)
+                </label>
+                <label className="flex items-center gap-2 text-xs font-semibold">
                   <input type="checkbox" checked={props.devParams.showHitboxes}
                     onChange={(e) => props.setDevParams((prev) => ({ ...prev, showHitboxes: e.target.checked }))} />
-                  Show hitboxes
+                  Show hitboxes (rings + labels + button outlines)
                 </label>
               </div>
             )}
@@ -2464,6 +3545,10 @@ export function DevDrawer(props: DevDrawerProps) {
                   </>
                 )}
               </div>
+            )}
+
+            {view === "fps" && (
+              <FpsBenchmarkPanel ui={props.fpsBenchUi} liveFps={props.fps} />
             )}
 
             {view === "tests" && (

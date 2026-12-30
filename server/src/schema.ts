@@ -7,8 +7,9 @@ export const progress = sqliteTable("progress", {
   fragments: text("fragments").notNull().default("[]"),
   finale: integer("finale").notNull().default(0),
   growth: integer("growth").notNull().default(0),
-  // Stored as integer tenths of one approach-progress unit
-  // (1600 = 160.0) so fractional awards persist exactly.
+  // Stored as integer hundredths of one approach-progress
+  // unit (16000 = 160.00) so bonus-multiplied awards persist
+  // exactly.
   approachStep: integer("approach_step").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
@@ -107,14 +108,37 @@ export const progressionRoutes = sqliteTable("progression_routes", {
 
 export const astralJourney = sqliteTable("astral_journey", {
   id: integer("id").primaryKey(),
-  // Counted Stage 4 taps completed, 0..160 (fork tap is the 85th).
+  // Stage 4 journey step (floor of progress), 0..160; fork at 84.
   step: integer("step").notNull().default(0),
+  // Fractional tapper progress in hundredths (dark-room mechanics
+  // merged into the astral plane); step is its floor.
+  progressHundredths: integer("progress_hundredths").notNull().default(0),
   fork: text("fork").notNull().default(""),
   attempts: integer("attempts").notNull().default(0),
   reward: text("reward").notNull().default(""),
   revisited: text("revisited").notNull().default("[]"),
   // First checkpoint: set on successful Surgery extraction.
   checkpoint: integer("checkpoint").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+/* Shimmer upgrade prototype: currency + branch tiers.
+   Deliberately outside every reset scope — resetWorld,
+   death restarts and approach resets never touch this row,
+   so upgrades persist across resets. Credit is fractional
+   bonus-progress in hundredths toward the next Shimmer. */
+export const upgradeState = sqliteTable("upgrade_state", {
+  id: integer("id").primaryKey(),
+  balance: integer("balance").notNull().default(0),
+  creditHundredths: integer("credit_hundredths").notNull().default(0),
+  lifetimeEarned: integer("lifetime_earned").notNull().default(0),
+  lifetimeCreditHundredths: integer("lifetime_credit_hundredths").notNull().default(0),
+  // JSON tiers per branch: {bounce,bar,frozen,charge,shimmer,ripple} 0..3.
+  tiers: text("tiers").notNull().default("{}"),
+  // The Prism is hidden until its extra-bright rainbow sparkle
+  // is tapped (once the first Shimmer has gathered). Existing
+  // rows with tiers / lifetime earnings read as unlocked.
+  prismUnlocked: integer("prism_unlocked").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
@@ -125,6 +149,22 @@ export const houseJourney = sqliteTable("house_journey", {
   state: text("state").notNull().default("{}"),
   attempts: integer("attempts").notNull().default(0),
   completed: integer("completed").notNull().default(0),
+  // Rainforest tapper after the house: fractional progress
+  // hundredths, 0..12000 (120 progress), monotonic.
+  rainforestHundredths: integer("rainforest_hundredths").notNull().default(0),
+  // Wonderland psychedelic tapper between terrarium rainforest
+  // and Caldera Minima: fractional progress hundredths, 0..9000.
+  wonderlandHundredths: integer("wonderland_hundredths").notNull().default(0),
+  // Chain after terrarium: rainforest -> Wonderland (90) ->
+  // microscopic volcano (90) -> Tiny Temple (90) -> wormhole.
+  volcanoHundredths: integer("volcano_hundredths").notNull().default(0),
+  templeHundredths: integer("temple_hundredths").notNull().default(0),
+  wormholeDone: integer("wormhole_done").notNull().default(0),
+  // Lil' Lava Lamp, Caldera Minima's stage item: found on
+  // first entering the volcano; heat hundredths 0..10000.
+  // Reset deletes this row, so the lamp is re-found fresh.
+  lavaLampFound: integer("lava_lamp_found").notNull().default(0),
+  lavaHeatHundredths: integer("lava_heat_hundredths").notNull().default(0),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 

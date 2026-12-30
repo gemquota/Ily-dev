@@ -3,11 +3,13 @@ import { StarMap, type StarMapNode } from "./StarMap";
 import {
   openingNarrationCueForStep, openingNarrationSetForDeaths,
   scaledOpeningNarrationThresholds,
-} from "./openingNarration";
+} from "../../server/src/openingNarration";
 import { requiredForDeaths } from "./approachDecay";
 import {
   ASTRAL_BRANCH_TAPS, ASTRAL_FORK_STEP, ASTRAL_HOUSE_STEP, ASTRAL_TOTAL_TAPS,
-  FORK_INFO, FORK_POSITIONS, astralDecoyPositions, astralTargetPosition,
+  FORK_INFO, FORK_POSITIONS, astralDecoyPositions, astralLitSigns,
+  astralSignStacks, astralSpecialStarKind, astralSpecialStarPosition,
+  astralTargetPosition,
   branchPosition, isAstralMilestone, mergeAstralJourney, milestoneForStep,
   normalizeAstralJourney, readLocalAstralJourney, saveLocalAstralJourney,
   segmentForStep, type AstralFork, type AstralJourneyState,
@@ -18,22 +20,103 @@ import {
   forcepsMarkerStates, glintEnvelope, glintTargetTool, seamGlints,
 } from "./surgeryGuidance";
 import {
-  APPROACH_TARGET_RINGS, approachAwardForDistance, approachTargetDiameterPx,
+  APPROACH_KEYBOARD_AWARD, APPROACH_TARGET_RINGS, approachAwardForDistance,
+  approachAwardWithBonuses, approachTargetDiameterPx,
   emptyApproachAwardCounts, emptyApproachTelemetry, normalizeApproachProgress,
   type ApproachTelemetry,
 } from "./approachTarget";
 import {
-  PARTICLE_CAP, PASSIVE_SPARKLE_MOTION, advanceSparkleSustain,
-  emptySparkleSustain, flashProbability, passiveEmissionCount,
-  ringHoleAt, sampleVisualSpawn, sparkleSustainMultipliers, tapBurstModel,
-  tapsPerSecond, type SparkleSustainMultipliers,
-  type SparkleSustainState,
+  PARTICLE_CAP, PASSIVE_SHIMMER_ALPHA, PASSIVE_SHIMMER_SIZE_MIN,
+  PASSIVE_SHIMMER_SIZE_SPAN, PASSIVE_SPARKLE_MOTION,
+  RING_CYCLE_FRACTION, RING_GAP_FRACTION, RING_SOLID_FRACTION,
+  RIPPLE_FROZEN_OFFSET_PX,
+  RIPPLE_LINE_WIDTH_END_PX, RIPPLE_LINE_WIDTH_START_PX,
+  RIPPLE_RAY_COUNT, RIPPLE_SPEED_PX_PER_SEC,
+  SHIMMER_FLOW_UPDRAFT_PX_PER_SEC,
+  SHIMMER_JOINT_LINE_SCALE, SHIMMER_LARGE_CHANCE,
+  SHIMMER_LARGE_SCALE, TAP_SHIMMER_ALPHA,
+  TAP_SHIMMER_SIZE_MIN, TAP_SHIMMER_SIZE_SPAN, advanceSparkleSustain,
+  emptySparkleSustain, makeShimmerShape,
+  passiveEmissionCount, rippleCrowdStyle, rippleFrozenCount,
+  rippleFrozenScoringCount,
+  rippleHoldWindowMs, rippleMergesWithPrevious, rippleRayStride,
+  rippleStreakStyle, sampleRippleWavefrontInto,
+  sampleShimmerSpin, sampleVisualSpawn,
+  shimmerFlowInto, shimmerLightFromRotatedNormal,
+  shimmerRotationMatrix, shimmerSpreadDriftPxPerSec,
+  shimmerSpreadTargetX, shimmerStreamDelaySec, shimmerTravelLifeSec,
+  sparkleSustainMultipliers, tapBurstModel, tapsPerSecond,
+  traceRippleWavefront,
+  type RippleRayPath, type ShimmerShape,
+  type SparkleSustainMultipliers, type SparkleSustainState,
 } from "./approachParticles";
+import {
+  APPROACH_TOTAL_CLICKS, BALL_GONE_TAPS, BALL_HOOP_AWARD,
+  BALL_HOOP_COUNT, BALL_HOOP_ENTRANCE_SECONDS,
+  BALL_HOOP_TAPS_TO_APPEAR, BALL_ORBIT_STEP_RADIANS,
+  BALL_THROW_DOT_AWARD,
+  BOUNCY_DOT_GRAB_DRAG_PX, BOUNCY_DOT_GRAB_HOLD_MS,
+  advanceBouncyDotOrbit, ballHoopScale,
+  ballHoops, bouncyDotColour,
+  bouncyDotPerspectiveRadius, bouncyDotPhase, bouncyDotRadius,
+  bouncyDotTapReaction, createBouncyDot, grabBouncyDot,
+  bouncyDotProject, bouncyDotUnproject, moveHeldBouncyDot,
+  rainbowRippleHue, resetBouncyDotOrbit,
+  stagingFraction,
+  stepBouncyDot, tapBouncyDot, throwBouncyDot,
+  type BallHoop, type BouncyDotState,
+} from "./bouncyDot";
+import {
+  emptyUpgradeTiers, shimmerCreditHundredths, upgradeEffects,
+  type UpgradeTiers,
+} from "../../server/src/upgrades";
+import { resolveStoryCue, type StoryOverride } from "../../server/src/story";
+import {
+  ensureOpeningAudio, playBallAppear, playBallDisappear, playBallRelease,
+  playBallTap, playDotTap, playHeartLayDown, playHeartSettled,
+  playHoopScore, playHoopsAppear, playOrbTransform, playRippleCollide,
+  playRippleRelease, startBallHold, stopBallHold, stopOpeningAudio,
+  updateAmbientMusic, updateRevelationSwell,
+} from "./openingAudio";
+import {
+  ASTRAL_DUST_COUNT, ASTRAL_PARTICLE_CAP, ASTRAL_RING_CAP,
+  astralBurstModel, astralCometState, astralDustMote,
+  astralParticlePosition, astralPulsarStrength, astralRingState,
+  makeAstralBurst, makeAstralRings,
+  type AstralFxParticle, type AstralFxRing,
+} from "./astralFx";
 
 /**
- * The approach: 280 progress units, earned by accuracy-weighted taps
- * against centred circles (75 / 15 / 7.5 / 3 / 1.5% of scene width
- * awarding 0.1 / 0.5 / 1 / 2 / 3; outside 75% awards 0). A tiny flat
+ * The approach: 360 progress units — an 80-progress bouncy red-dot
+ * prelude (the first dot swells to a small minimalist orb, jumps erratically around the bottom half
+ * bouncing away from taps with rainbow ripples, while a second
+ * dot grows from a single pixel at the centre; see bouncyDot.ts)
+ * in front of the old 280-progress staging — earned by
+ * accuracy-weighted taps
+ * against centred circles (bullseye plus three rings spaced
+ * evenly out to the largest ring: diameters 75 / 50.5 / 26 /
+ * 1.5% of scene width with base awards 0.12 / 0.30 / 0.66 /
+ * 1.80 — the old flat 0.2 / 0.5 / 1.1 / 3 scaled by 0.60 —
+ * multiplied by the soft-ceiling bonus (core ceilings
+ * +200% roaming / +100% late zero upgrades, +300% / +200%
+ * max Prism: bounce ceiling 100 approached by consecutive
+ * hits, bar 34, frozen 33, charge 33, each saturating
+ * exponentially), and streak milestones ×1.25/×1.5/×2 at
+ * 50/100/200 streak taps; sustained reference run ~186
+ * taps; outside 75% awards 0). The roaming ball is a bonus
+ * extra interspersed with tapping the dot, never the primary
+ * earner, with no instruction text: a little glowing dot
+ * orbits the ball, stepping 10% of a circle per counted ball
+ * tap, and ten taps (one full orbit) rotate two big hoops in
+ * from off screen at the very top; catch and throw it through
+ * each hoop (shrinking and slowing with perspective as it
+ * rises; a scored hoop glows and disappears) for a small flat
+ * bonus with no Shimmer;
+ * through both, the ball disappears for 20 taps while dot tapping
+ * earns as normal, then returns and repeats with hoops 20%
+ * smaller each cycle. A 2.5% gap every 7.5% of circumference for
+ * ripple bounce (5% solid between gaps, tiled as 13 gaps,
+ * 32.5% open). A tiny flat
  * red circle pulses in blackness,
  * gains spherical depth, reveals a perspective room, transforms at a distance
  * into a heart that settles onto a rising podium, then ILY flashes into
@@ -57,17 +140,24 @@ type SurgeryStage =
   | "tweezers" | "tapHeart" | "dot" | "done";
 type Tool = "scalpel" | "forceps" | "tweezers" | "clamp" | "scissors";
 
+/** Old staging length; approach total is STEPS + the 80-progress
+ *  red-dot prelude (360, bouncyDot.ts). Staging fractions are
+ *  mapped through stagingFraction so orb/heart/podium timing is
+ *  unchanged, just later. */
 const STEPS = 280;
 const BEAT_PERIOD = 0.95;
 
 /**
- * Opening staging in fresh-run click counts (fractions of the required
- * tap count, so death restarts compress proportionally): tiny circle
- * 1–38, orb depth 39–112, clear-orb dwell 113–150, heart transform
- * 151–208 (complete click 208), podium begins rising at click 200 and
+ * Opening staging in staging click counts (after the 80-progress
+ * red-dot prelude; add 80 for fresh-run progress, so death
+ * restarts compress proportionally): tiny circle 1–38 (fresh
+ * 81–118, the bouncy dot returning/merging through it), orb depth
+ * 39–112, clear-orb dwell 113–150, heart transform 151–208
+ * (complete click 208), podium begins rising at click 200 and
  * is fully risen by click 250, clear upright dwell 42 clicks
- * (209–250), lay-down 20 clicks (251–270), laid-down final approach
- * 271–280 before top-down ILY; the explosion tap is the separate 281st.
+ * (209–250), lay-down 20 clicks (251–270), laid-down final
+ * approach 271–280 before top-down ILY; the explosion tap is
+ * separate.
  */
 export const OPENING_TIMING = {
   totalClicks: 280,
@@ -112,9 +202,11 @@ export type DevParams = {
   outerDiameterPercent: number;
   hints: string[] | null;
   reducedMotion: boolean; showHitboxes: boolean;
+  /** Display the approach target rings in the dark room (owner toggle). */
+  showTargetRings: boolean;
 };
 export const DEFAULT_DEV_PARAMS: DevParams = {
-  baseTaps: 280, glimmerRate: 1, glimmerBrightness: 1,
+  baseTaps: 360, glimmerRate: 1, glimmerBrightness: 1,
   glimmerSize: 1, glimmerLifetime: 1,
   heartScale: 1, roomDepth: 1, podiumHeight: 1,
   volume: 1, heartbeatVolume: 1, ecgVolume: 1, noiseVolume: 1,
@@ -125,7 +217,7 @@ export const DEFAULT_DEV_PARAMS: DevParams = {
   traceTolerance: 1, longPressMs: 650, dotSize: 1, ecgRate: 1,
   outerDiameterPercent: 75,
   hints: null,
-  reducedMotion: false, showHitboxes: false,
+  reducedMotion: false, showHitboxes: false, showTargetRings: false,
 };
 export { requiredForDeaths, BLOOD_HINTS };
 const TOOLS: { id: Tool; label: string }[] = [
@@ -142,21 +234,25 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
  * Revelation (Stage 2) timing, single source for the phase machine,
  * shader, canvas fallback and Dev audit checks. The explosion itself
  * is unchanged at 2.3s (1.2s reduced motion); the solid-white hold
- * doubled from 0.55s to 1.1s; “I really do” now fades in one word at
- * a time at half the old whole-phrase speed (1.6s per word, strictly
- * sequential), holds complete for the same 2.2s as before, then fades
- * out over the same 1.2s — 8.2s total for the really phase.
+ * doubled from 0.55s to 1.1s. “I really do” runs about 20% faster
+ * than the old 8.2s (Dayne) while the words still fade slowly:
+ * each word keeps its slow 1.6s fade-in but the next begins after
+ * a 0.7s stagger, overlapping the fade; the complete phrase holds
+ * 1.4s, then fades out slowly over 2.0s into the gradual, blurry
+ * surgery fade — 6.4s total for the really phase.
  */
 export const REVELATION_TIMING = {
   explosionSeconds: 2.3,
   explosionReducedSeconds: 1.2,
   whiteSeconds: 1.1,
   wordFadeSeconds: 1.6,
+  wordStaggerSeconds: 0.7,
   words: ["I", "really", "do"],
-  reallyHoldSeconds: 2.2,
-  reallyFadeOutSeconds: 1.2,
+  reallyHoldSeconds: 1.4,
+  reallyFadeOutSeconds: 2,
   get reallySeconds() {
-    return this.wordFadeSeconds * this.words.length +
+    return this.wordStaggerSeconds * (this.words.length - 1) +
+      this.wordFadeSeconds +
       this.reallyHoldSeconds + this.reallyFadeOutSeconds;
   },
 } as const;
@@ -192,13 +288,15 @@ function heartRadius(p: number, W: number, H: number): number {
   return lerp(1.7, Math.min(W, H) * 0.21, approachVisual(p)) / orbDistanceFactor(p);
 }
 
-/** Subtle walking-gait camera offset: tap-synced bob/sway/roll (one
- *  footfall per tap) plus gentle continuous motion. Eases in after the
- *  tiny-circle opening and out as the heart lays down, so the top-down
- *  ILY reveal is stable. Reduced motion disables it. */
+/** Subtle walking-gait camera offset: tap-synced bob/sway (one
+ *  footfall per tap) plus gentle continuous motion. Translation
+ *  only — no camera roll/rotation (Dayne: the room is a standard
+ *  cube in the distance and nothing rotates it). Eases in after
+ *  the tiny-circle opening and out as the heart lays down, so the
+ *  top-down ILY reveal is stable. Reduced motion disables it. */
 export function cameraGait(
   p: number, steps: number, t: number, reduced: boolean,
-): { x: number; y: number; roll: number; envelope: number } {
+): { x: number; y: number; envelope: number } {
   const envelope = reduced
     ? 0
     : smooth(0.015, 0.1, p) * (1 - layDownProgress(p));
@@ -206,17 +304,16 @@ export function cameraGait(
   return {
     x: (Math.sin(phase) * 4 + Math.sin(t * 1.7) * 1.5) * envelope,
     y: (-Math.abs(Math.sin(phase)) * 5 + Math.sin(t * 3.2) * 1.2) * envelope,
-    roll: (Math.sin(phase) * 0.005 + Math.sin(t * 1.7) * 0.0015) * envelope,
     envelope,
   };
 }
 
 /**
- * Exact current dot/orb/heart centre in scene coordinates. This is
- * the same centre drawRoom uses before its camera-roll transform:
+ * Exact current dot/orb/heart centre in scene coordinates — the
+ * same centre drawRoom draws at (no camera roll/rotation):
  * pointer parallax, walking gait, podium rise, lay-down shift and
- * the Dev heart-scale all move it. `x/y` include the roll rotation
- * around the scene centre; `rawX/rawY` are the pre-roll draw centre.
+ * the Dev heart-scale all move it. `x/y` are the scoring centre;
+ * `rawX/rawY` are the same point, kept for existing callers.
  */
 export function approachTargetCentre(args: {
   W: number; H: number; p: number; gaitSteps: number; t: number;
@@ -224,7 +321,7 @@ export function approachTargetCentre(args: {
 }): {
   x: number; y: number; rawX: number; rawY: number; cx: number; cy: number;
   r: number; visual: number;
-  gait: { x: number; y: number; roll: number; envelope: number };
+  gait: { x: number; y: number; envelope: number };
 } {
   const { W, H, p, gaitSteps, t, reduced, pointerX, pointerY, heartScale } = args;
   const visual = approachVisual(p);
@@ -236,13 +333,8 @@ export function approachTargetCentre(args: {
   const lay = layDownProgress(p);
   const rawY = cy + r * 0.05 * podiumQ + r * 0.22 * lay + r * 0.035 * Math.sin(lay * Math.PI);
   const rawX = cx;
-  const cos = Math.cos(gait.roll);
-  const sin = Math.sin(gait.roll);
-  const dx = rawX - W / 2;
-  const dy = rawY - H / 2;
   return {
-    x: W / 2 + dx * cos - dy * sin,
-    y: H / 2 + dx * sin + dy * cos,
+    x: rawX, y: rawY,
     rawX, rawY, cx, cy, r, visual, gait,
   };
 }
@@ -312,15 +404,17 @@ interface IntroState {
   rapidUntil: number;
   astralP: number;
   astralTarget: number;
-  /** Stage 4 counted taps completed, 0..160. */
+  /** Stage 4 journey step (floor of navProgress), 0..160. */
   navStep: number;
+  /** Fractional astral tapper progress, 0..160. */
+  navProgress: number;
   navAttempts: number;
   navWrong: number;
   navWrongAt: number;
   fork: AstralFork | null;
   reward: string;
   revisited: AstralFork[];
-  revisit: { branch: AstralFork; taps: number } | null;
+  revisit: { branch: AstralFork; taps: number; progress: number } | null;
   /** Owner Dev preview jumps never persist over Riss's journey. */
   astralDevPreview: boolean;
   toolX: number;
@@ -349,9 +443,31 @@ function readLocalApproach(replay: boolean): number {
       }
       window.localStorage.setItem("ily-approach-280-migrated", "1");
     }
-    // Fractional accuracy awards persist as exact tenths; an old
-    // whole value such as 160 therefore resumes as 160.0.
-    return normalizeApproachProgress(value, STEPS);
+    // One-time 280 -> 340 lengthening: the 60-progress bouncy
+    // red-dot prelude sits in front of the old staging, so an
+    // in-progress approach shifts +60 and resumes at the same
+    // staging point instead of replaying the prelude.
+    if (!window.localStorage.getItem("ily-approach-340-migrated")) {
+      if (value > 0 && value <= STEPS) {
+        value = value + 60;
+        window.localStorage.setItem("ily-approach-step", String(value));
+      }
+      window.localStorage.setItem("ily-approach-340-migrated", "1");
+    }
+    // One-time 340 -> 360 stretch (start a bit longer): the
+    // prelude grew 60 -> 80 in front of the staging, so an
+    // in-progress approach shifts +20 and resumes at the same
+    // staging point instead of replaying the stretched start.
+    if (!window.localStorage.getItem("ily-approach-360-migrated")) {
+      if (value > 0 && value <= 340) {
+        value = value + 20;
+        window.localStorage.setItem("ily-approach-step", String(value));
+      }
+      window.localStorage.setItem("ily-approach-360-migrated", "1");
+    }
+    // Fractional awards persist as exact hundredths; an old
+    // whole value such as 160 therefore resumes as 160.00.
+    return normalizeApproachProgress(value, APPROACH_TOTAL_CLICKS);
   } catch {
     return 0;
   }
@@ -390,7 +506,13 @@ export function Intro({
   onApproachProgress,
   onAstralProgress,
   onApproachTap,
+  getComboSnapshot,
+  onRippleHold,
   onApproachTelemetry,
+  upgradeTiers = emptyUpgradeTiers(),
+  storyOverrides = [],
+  onShimmerCredit,
+  onEarning,
   devParams = DEFAULT_DEV_PARAMS,
   devJump = null,
   onDevState,
@@ -408,7 +530,30 @@ export function Intro({
   onAstralProgress?: (journey: AstralJourneyState) => void;
   /** Exactly one tap-combo unit per physical approach tap, any award. */
   onApproachTap?: () => void;
+  /** Border tap-combo bar state, read after each tap's press: the
+   *  bar's height sets the ripple's hold window (and astral
+   *  stardust count). Frozen satellites / orbital rings collect
+   *  per 20 combo built into the streak itself, never from the
+   *  bar's total. The ripple is not visually linked to the bar. */
+  getComboSnapshot?: () => { totalUnits: number; colourHex: string };
+  /** Start the bar's release shimmer for a held ripple: it drops
+   *  from the bar's highest filled point to the bottom centre
+   *  twice per hold window, the second pass arriving as the
+   *  ripple releases. */
+  onRippleHold?: (durationSec: number) => void;
   onApproachTelemetry?: (telemetry: ApproachTelemetry) => void;
+  /** Shimmer upgrade tiers (persist across resets; zero = base game). */
+  upgradeTiers?: UpgradeTiers;
+  /** Story narration overrides from dev_content (story:<cue-id>). */
+  storyOverrides?: readonly StoryOverride[];
+  /** Shimmer credit earned by a tap, in hundredths. */
+  onShimmerCredit?: (creditHundredths: number) => void;
+  /** Last tap's earning values (Lens readout). */
+  onEarning?: (earning: {
+    award: number; baseAward: number; bonusPercent: number;
+    creditHundredths: number; streakTaps: number;
+    milestoneMultiplier: number;
+  }) => void;
   devParams?: DevParams;
   devJump?: { scene: string; nonce: number } | null;
   onDevState?: (state: string) => void;
@@ -430,6 +575,18 @@ export function Intro({
   telemetryRef.current = onApproachTelemetry;
   const approachTapRef = useRef(onApproachTap);
   approachTapRef.current = onApproachTap;
+  const comboSnapshotRef = useRef(getComboSnapshot);
+  comboSnapshotRef.current = getComboSnapshot;
+  const rippleHoldRef = useRef(onRippleHold);
+  rippleHoldRef.current = onRippleHold;
+  const upgradeEffectsRef = useRef(upgradeEffects(upgradeTiers));
+  upgradeEffectsRef.current = upgradeEffects(upgradeTiers);
+  const storyOverridesRef = useRef(storyOverrides);
+  storyOverridesRef.current = storyOverrides;
+  const shimmerCreditRef = useRef(onShimmerCredit);
+  shimmerCreditRef.current = onShimmerCredit;
+  const earningRef = useRef(onEarning);
+  earningRef.current = onEarning;
   const approachTouched = useRef(false);
   const reducedRef = useRef(false);
   reducedRef.current =
@@ -474,6 +631,7 @@ export function Intro({
     astralP: initialJourney.step / ASTRAL_TOTAL_TAPS,
     astralTarget: initialJourney.step / ASTRAL_TOTAL_TAPS,
     navStep: initialJourney.step,
+    navProgress: initialJourney.progress ?? initialJourney.step,
     navAttempts: initialJourney.attempts,
     navWrong: -1,
     navWrongAt: 0,
@@ -513,18 +671,26 @@ export function Intro({
   const [forcepsPosition, setForcepsPosition] = useState(0);
   const [totalFailures, setTotalFailures] = useState(initialFailures);
   const [navStep, setNavStep] = useState(initialJourney.step);
+  const [navProgress, setNavProgress] = useState(
+    initialJourney.progress ?? initialJourney.step);
   const [navAttempts, setNavAttempts] = useState(initialJourney.attempts);
   const [fork, setFork] = useState<AstralFork | null>(initialJourney.fork);
-  const [revisit, setRevisit] = useState<{ branch: AstralFork; taps: number } | null>(null);
+  const [revisit, setRevisit] = useState<
+    { branch: AstralFork; taps: number; progress: number } | null>(null);
   const navDone = navStep >= ASTRAL_HOUSE_STEP && !revisit;
   const humRef = useRef<{ osc: OscillatorNode; gain: GainNode } | null>(null);
+  // Previous frame's staging fraction, for one-shot opening
+  // sounds on threshold crossings (orb transform, lay-down).
+  const prevStagingRef = useRef(0);
   const flatRef = useRef<{ osc: OscillatorNode; gain: GainNode } | null>(null);
   const noiseRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
   const [hint, setHint] = useState("");
   const [narrationCues, setNarrationCues] = useState<
-    { key: number; text: string; out: boolean }[]
+    { key: number; text: string; out: boolean; cueId?: string }[]
   >([]);
-  const narrationCuesRef = useRef<{ key: number; text: string; out: boolean }[]>([]);
+  const narrationCuesRef = useRef<
+    { key: number; text: string; out: boolean; cueId?: string }[]>([]);
+  const shownStoryCues = useRef(new Set<string>());
   const narrationKeyRef = useRef(0);
   const narrationTimersRef = useRef(new Map<number, number>());
   const [mapOpen, setMapOpen] = useState(false);
@@ -537,17 +703,29 @@ export function Intro({
   type SparkleParticle = {
     x: number; y: number; vx: number; vy: number;
     age: number; life: number; hue: number; size: number;
-    phase: number; glintAt: number; wander?: number;
+    phase: number; wander?: number;
     /** Trend-to-straight-up rate (1/s) and terminal rise speed. */
     align: number; rise: number;
-    /** Star rotation and its direction (±1); speed is sustain-driven. */
-    rotation: number; spinDir: number;
+    /** Eventual sideways drift (px/s): lands it across the full
+     *  width by the time it reaches the very top. */
+    driftX: number;
+    /** Crumpled faceted leaf/paper geometry for this shimmer. */
+    shape: ShimmerShape;
+    /** Current 3D tumble angles and per-axis angular velocities. */
+    rotX: number; rotY: number; rotZ: number;
+    spinX: number; spinY: number; spinZ: number;
+    /** Leaf flutter: sideways sway amplitude/frequency. */
+    flutterAmp: number; flutterFreq: number;
     alphaScale: number;
   };
-  // Passive sparkles sit behind the room; tap-ejected sparkles and
+  // Passive shimmers sit behind the room; tap-ejected shimmers and
   // ripples draw in front of it. Both spawn on a ~30px ring above
   // the dot — passive in the top-centred 90° arc, tap ejections
-  // across the top 180° — and trend to floating directly upwards.
+  // across the top 180° — trend to floating directly upwards while
+  // spreading out to basically cover the full width by the very
+  // top, and live long enough to reach that top edge. Sparse,
+  // small and faint. Each is a crumpled faceted leaf/paper scrap
+  // tumbling in 3D, its faces sparkling as they catch the light.
   const sparkles = useRef<SparkleParticle[]>([]);
   const tapSparkles = useRef<SparkleParticle[]>([]);
   // Tap-rate sustain: trailing-3s rate drives ejection count;
@@ -559,19 +737,148 @@ export function Intro({
     sparkleSustainMultipliers(0),
   );
   const ripples = useRef<{
-    /** Origin: the tap location (centre only for keyboard taps). */
+    /** Origin: the streak's first tap location (centre only for
+     *  keyboard taps); merged taps charge this same ripple. */
     x: number; y: number;
     /** Target centre the invisible award rings are centred on. */
     cx: number; cy: number;
-    at: number; duration: number;
+    /** First tap of the streak. */
+    at: number;
+    /** Most recent tap merged into this ripple. While taps keep
+     *  landing within the hold window of it, the ripple is held
+     *  at minimum radius and keeps charging. */
+    lastTapAt: number;
+    /** Current hold window (ms): grows with the combo bar's
+     *  height at the latest tap; the bar shimmer travels it. */
+    holdWindowMs: number;
+    /** Frozen satellite ripples collected around this one
+     *  (1 at 20 taps merged into this streak, +1 every 20,
+     *  max 5; a fresh ripple starts at 0 whatever the bar
+     *  says); never decreases during the streak. */
+    frozenCount: number;
+    /** When the streak broke and the ripple was released from
+     *  minimum radius; null while still held/charging. */
+    releasedAt: number | null;
+    /** Combined charge: sum of merged taps' ripple weights. */
+    charge: number;
+    /** Taps combined into this ripple (1 = no merge yet). */
+    taps: number;
+    /** Release speed: base × streak speed multiplier. */
+    speedPxPerSec: number;
     startRadius: number; maxRadius: number; alpha: number;
-    hue: number; index: number;
+    hue: number;
+    /**
+     * Ray paths traced once at the streak's first tap: the
+     * wavefront bounces off the invisible rings (through their
+     * holes only), and each frame just samples where the rays
+     * have got to.
+     */
+    paths: RippleRayPath[];
+    /** One-shot sound flags: release whoosh / target collide. */
+    soundedRelease?: boolean;
+    soundedCollide?: boolean;
   }[]>([]);
-  // Physical approach taps this attempt: drives flash-chance decay
-  // 100% → 50% → 25% → 12.5% → 0. Reset on death/fresh mount,
-  // never on substage.
+  // Scoring streak: the charge/frozen state that pays the
+  // progress bonus, tracked on every approach tap whether or
+  // not the visual ripple is drawn (reduced motion earns the
+  // same bonuses). The visual ripple mirrors these numbers.
+  const scoringStreak = useRef<{
+    lastTapAt: number;
+    holdWindowMs: number;
+    charge: number;
+    taps: number;
+    /** Drawn frozen satellites (visual cap); scoring is uncapped. */
+    frozenCount: number;
+    /** Consecutive target hits; a miss resets it to 0. */
+    consecutiveBounceHits: number;
+  } | null>(null);
+  // Physical approach taps this attempt (telemetry). Reset on
+  // death/fresh mount, never on substage. No screen flash on
+  // tap (Dayne: disabled).
   const approachTapCount = useRef(0);
-  const tapFlash = useRef<{ at: number; x: number; y: number } | null>(null);
+  // Bouncy first dot (red-dot prelude): physics state + its
+  // rainbow ripples. The second dot is the staged centre dot.
+  const bouncyDot = useRef<BouncyDotState | null>(null);
+  const rainbowRipples = useRef<
+    { x: number; y: number; at: number; strength: number }[]
+  >([]);
+  // Bounce tier 3 rainbow trail positions.
+  const orbTrail = useRef<{ x: number; y: number; at: number }[]>([]);
+  const ensureBouncyDot = (W: number, H: number): BouncyDotState => {
+    if (!bouncyDot.current) bouncyDot.current = createBouncyDot(W, H);
+    return bouncyDot.current;
+  };
+  // Grab-and-throw (Dayne): press on the roaming ball and
+  // hold (or drag) to catch it, release to fling it at the
+  // other dot. A quick press stays a normal tap.
+  const ballGrab = useRef<{
+    pointerId: number;
+    startX: number; startY: number;
+    samples: { x: number; y: number; t: number }[];
+    grabbed: boolean;
+    timer: number;
+    target: HTMLElement | null;
+  } | null>(null);
+  const suppressApproachClickUntil = useRef(0);
+  const [ballHeld, setBallHeld] = useState(false);
+  // Hoop cycle (Dayne): the ball is a bonus extra between dot
+  // taps. "tapping": count ball taps toward the hoops;
+  // "hoops": two big hoops rotated in, throw through each;
+  // "gone": both scored, ball disappeared for 20s (dot tapping
+  // earns as normal), then it returns, taps reset, and the
+  // next cycle's hoops are 20% smaller.
+  type BallHoopCycle = {
+    phase: "tapping" | "hoops" | "gone";
+    taps: number;
+    cycle: number;
+    appearedAt: number;
+    scoredAt: (number | null)[];
+    goneAt: number;
+    /** Counted taps since it disappeared; returns at 20. */
+    goneTaps: number;
+    returnGlowAt: number;
+    announced: boolean;
+    lastCountdown: number;
+  };
+  const freshBallHoopCycle = (cycle = 0): BallHoopCycle => ({
+    phase: "tapping", taps: 0, cycle, appearedAt: 0,
+    scoredAt: Array.from({ length: BALL_HOOP_COUNT }, () => null),
+    goneAt: 0, goneTaps: 0, returnGlowAt: 0, announced: false,
+    lastCountdown: -1,
+  });
+  const ballHoopCycle = useRef<BallHoopCycle>(freshBallHoopCycle());
+  const [ballHoopSnapshot, setBallHoopSnapshot] =
+    useState<BallHoopCycle>(() => ({ ...ballHoopCycle.current }));
+  const [hoopScores, setHoopScores] = useState(0);
+  const [ballGoneTapsLeft, setBallGoneTapsLeft] =
+    useState<number | null>(null);
+  const publishBallHoopCycle = () =>
+    setBallHoopSnapshot({ ...ballHoopCycle.current,
+      scoredAt: [...ballHoopCycle.current.scoredAt] });
+  const clearBallGrab = () => {
+    if (ballGrab.current) window.clearTimeout(ballGrab.current.timer);
+    ballGrab.current = null;
+    setBallHeld(false);
+    stopBallHold();
+  };
+  const resetBallHoopCycle = (cycle = 0) => {
+    ballHoopCycle.current = freshBallHoopCycle(cycle);
+    if (bouncyDot.current) resetBouncyDotOrbit(bouncyDot.current);
+    setBallGoneTapsLeft(null);
+    clearBallGrab();
+    publishBallHoopCycle();
+  };
+  // Astral FX: stardust bursts + orbital rings from star taps,
+  // space-themed counterpart to the dark room's shimmers/ripples.
+  const astralFx = useRef<{
+    particles: AstralFxParticle[];
+    rings: AstralFxRing[];
+    tapTimes: number[];
+    /** Consecutive correct star taps: extra orbital rings
+     *  collect one per 20 of these, never from the bar total;
+     *  a wrong star breaks the streak back to 0. */
+    streakTaps: number;
+  }>({ particles: [], rings: [], tapTimes: [], streakTaps: 0 });
 
   const setPhaseBoth = (next: Phase, now: number) => {
     st.current.phase = next;
@@ -581,7 +888,9 @@ export function Intro({
 
   /* Opening narration: at most two layers exist briefly while the old
      line crossfades out under the new one; neither can stack further. */
-  const setNarrationCuesBoth = (next: { key: number; text: string; out: boolean }[]) => {
+  const setNarrationCuesBoth = (
+    next: { key: number; text: string; out: boolean; cueId?: string }[],
+  ) => {
     narrationCuesRef.current = next;
     setNarrationCues(next);
   };
@@ -593,14 +902,14 @@ export function Intro({
       setNarrationCuesBoth(narrationCuesRef.current.filter((cue) => cue.key !== key));
     }, delay));
   };
-  const showNarration = (text: string) => {
+  const showNarration = (text: string, cueId?: string) => {
     const key = narrationKeyRef.current + 1;
     narrationKeyRef.current = key;
     const previous = narrationCuesRef.current[narrationCuesRef.current.length - 1];
     if (previous) scheduleNarrationRemoval(previous.key, 500);
     setNarrationCuesBoth([
       ...(previous ? [{ ...previous, out: true }] : []),
-      { key, text, out: false },
+      { key, text, out: false, cueId },
     ]);
     scheduleNarrationRemoval(key, 3650);
   };
@@ -618,18 +927,39 @@ export function Intro({
     narrationTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     narrationTimersRef.current.clear();
   }, []);
+  /**
+   * Stage narration (story registry): show a cue once per
+   * session instance key, honouring overrides/disabled.
+   * Opening cues keep their threshold system; every other
+   * stage enters through here.
+   */
+  const showStoryCue = (cueId: string, instanceKey = cueId, suffix = "") => {
+    if (shownStoryCues.current.has(instanceKey)) return;
+    const text = resolveStoryCue(cueId, storyOverridesRef.current);
+    if (!text) return;
+    shownStoryCues.current.add(instanceKey);
+    setHint("");
+    showNarration(text + suffix, cueId);
+  };
   useEffect(() => {
     telemetryRef.current?.(approachTelemetryRef.current);
     // Publish the resumed fractional progress to Dev on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ---------- audio: synthesized lub-dub, only after a user gesture ---------- */
+  /* ---------- audio: synthesized, only after a user gesture ----------
+     One shared context (openingAudio.ts) carries the heartbeat,
+     ambient progressive music, dark-room effects and the
+     Revelation swells, so the cut to silence silences all of it. */
   const ensureAudio = () => {
-    try {
-      audioRef.current ??= new AudioContext();
-      if (audioRef.current.state === "suspended") void audioRef.current.resume();
-    } catch { /* silence is acceptable; the heart still beats */ }
+    const shared = ensureOpeningAudio();
+    if (shared) audioRef.current = shared;
+  };
+  const rippleSound = (kind: "release" | "collide", charge01: number) => {
+    if (!soundRef.current) return;
+    const volume = devRef.current.volume;
+    if (kind === "release") playRippleRelease(charge01, { volume });
+    else playRippleCollide(charge01, { volume });
   };
 
   const thump = (when: number, freq: number, rawVol: number) => {
@@ -672,10 +1002,71 @@ export function Intro({
   };
 
   /**
+   * One crumpled shimmer: variable faceted shape, random 3D
+   * tumble, leaf flutter, a life sized from spawn height / rise
+   * speed / align lag so it reaches the very top of the screen
+   * before fading across the top edge, and a sideways drift
+   * that spreads it out to its full-width target x by then.
+   */
+  const makeShimmerParticle = (args: {
+    x: number; y: number; vx: number; vy: number; hue: number;
+    size: number; wander: number; align: number; rise: number;
+    alphaScale: number; targetX: number;
+    /** Stream delay: held at negative age until its turn, so a
+     *  tap burst flows out as a ribbon instead of one clump. */
+    delaySec?: number;
+  }): SparkleParticle => {
+    const spin = sampleShimmerSpin();
+    // Life sized against rise + the flow's updraft, so the
+    // current carries it to the very top right as it fades
+    // instead of blowing it off the top early.
+    const life = shimmerTravelLifeSec({
+      spawnY: args.y,
+      riseSpeedPxPerSec:
+        args.rise + SHIMMER_FLOW_UPDRAFT_PX_PER_SEC * Math.min(1, args.wander),
+      spawnUpPxPerSec: -args.vy,
+      alignRatePerSec: args.align,
+    }) * devRef.current.glimmerLifetime;
+    return {
+      x: args.x,
+      y: args.y,
+      vx: args.vx,
+      vy: args.vy,
+      age: -(args.delaySec ?? 0),
+      life,
+      hue: args.hue,
+      size: args.size,
+      phase: Math.random() * Math.PI * 2,
+      wander: args.wander,
+      align: args.align,
+      rise: args.rise,
+      driftX: shimmerSpreadDriftPxPerSec({
+        spawnX: args.x,
+        targetX: args.targetX,
+        vx: args.vx,
+        alignRatePerSec: args.align,
+        lifeSec: life,
+      }),
+      shape: makeShimmerShape(),
+      rotX: Math.random() * Math.PI * 2,
+      rotY: Math.random() * Math.PI * 2,
+      rotZ: Math.random() * Math.PI * 2,
+      spinX: spin.x,
+      spinY: spin.y,
+      spinZ: spin.z,
+      flutterAmp: 5 + Math.random() * 15,
+      flutterFreq: 1.6 + Math.random() * 2.6,
+      alphaScale: args.alphaScale,
+    };
+  };
+
+  /**
    * Passive sparkles for one heartbeat: virtually none at first
-   * (expected ~0.04/beat at progress 0, rising with approach),
-   * only in the top-centred 90° arc above the dot, starting on
-   * the ~30px ring and trending quickly to straight up.
+   * (expected ~0.02/beat at progress 0, rising with approach to
+   * ~0.47/beat — roughly half the old rate), only in the
+   * top-centred 90° arc above the dot, starting on the ~30px
+   * ring, trending quickly to straight up and spreading out to
+   * cover the full width by the very top. Small and faint.
    */
   const emitSparkles = (progress: number) => {
     if (reducedRef.current) return;
@@ -687,7 +1078,7 @@ export function Intro({
     const H = window.innerHeight;
     const s = st.current;
     const centre = approachTargetCentre({
-      W, H, p: s.phase === "ily" ? 1 : s.p,
+      W, H, p: s.phase === "ily" ? 1 : stagingFraction(s.p),
       gaitSteps: s.p * s.requiredSteps,
       t: performance.now() / 1000 - s.startedAt,
       reduced: reducedRef.current || s.phase === "ily",
@@ -695,31 +1086,36 @@ export function Intro({
       pointerY: s.phase === "ily" ? 0 : s.pointerY,
       heartScale: devRef.current.heartScale,
     });
-    const cx = centre.x;
-    const cy = s.phase === "ily" ? H * 0.56 : centre.y;
+    // While the first dot roams the bottom half, passive
+    // shimmers rise from it; the second dot is still a pixel.
+    const roaming = s.phase === "approach" &&
+      bouncyDotPhase(s.step, s.requiredSteps).roaming &&
+      bouncyDot.current !== null;
+    const ballProj = roaming
+      ? bouncyDotProject(bouncyDot.current!, W, H) : null;
+    const cx = ballProj ? ballProj.x : centre.x;
+    const cy = s.phase === "ily" ? H * 0.56
+      : ballProj ? ballProj.y : centre.y;
     for (let i = 0; i < count; i++) {
       const spawn = sampleVisualSpawn({ ...PASSIVE_SPARKLE_MOTION });
-      sparkles.current.push({
+      sparkles.current.push(makeShimmerParticle({
         x: cx + spawn.offsetX,
         y: cy + spawn.offsetY,
         vx: spawn.vx,
         vy: spawn.vy,
-        age: 0,
-        life: (PASSIVE_SPARKLE_MOTION.lifeMinSec +
-          Math.random() * (PASSIVE_SPARKLE_MOTION.lifeMaxSec - PASSIVE_SPARKLE_MOTION.lifeMinSec)) *
-          devRef.current.glimmerLifetime,
         hue: spawn.hue,
-        size: (0.6 + Math.random() * 1.0) *
-          (Math.random() < 0.08 ? 2.1 : 1) * devRef.current.glimmerSize,
-        phase: Math.random() * Math.PI * 2,
-        glintAt: 0.25 + Math.random() * 0.55,
+        size: (PASSIVE_SHIMMER_SIZE_MIN +
+          Math.random() * PASSIVE_SHIMMER_SIZE_SPAN) *
+          (Math.random() < SHIMMER_LARGE_CHANCE ? SHIMMER_LARGE_SCALE : 1) *
+          devRef.current.glimmerSize,
         wander: 0.35,
         align: spawn.alignRatePerSec,
         rise: spawn.riseSpeedPxPerSec,
-        rotation: Math.random() * Math.PI,
-        spinDir: Math.random() < 0.5 ? -1 : 1,
-        alphaScale: 0.55,
-      });
+        alphaScale: PASSIVE_SHIMMER_ALPHA,
+        targetX: shimmerSpreadTargetX({
+          centreX: cx, viewportWidth: W, arcU: spawn.arcU,
+        }),
+      }));
     }
     if (sparkles.current.length > PARTICLE_CAP) {
       sparkles.current.splice(0, sparkles.current.length - PARTICLE_CAP);
@@ -762,10 +1158,12 @@ export function Intro({
     } catch { /* hints still persist for this session */ }
     if (s.attemptFailures >= 2) {
       setHint("");
+      showStoryCue("surgery-death", `surgery-death-${s.totalFailures}`);
       setPhaseBoth("dying", now);
       vibrate(80);
     } else {
       s.rapidUntil = now + 6;
+      showStoryCue("surgery-failure", `surgery-failure-${s.totalFailures}`);
       setHint(message);
       vibrate(45);
     }
@@ -785,7 +1183,9 @@ export function Intro({
     );
   };
 
-  const tapHeart = (e?: { clientX: number; clientY: number; detail: number }) => {
+  const tapHeart = (
+    e?: { clientX: number; clientY: number; detail: number },
+  ) => {
     const s = st.current;
     ensureAudio();
     if (s.phase !== "approach" || s.step >= s.requiredSteps) return;
@@ -802,30 +1202,120 @@ export function Intro({
     // fraction the camera is still easing toward.
     const idle = s.step === 0 && !replay ? Math.min(0.006, t * 0.00035) : 0;
     const drawP = Math.max(s.p, idle);
-    const centre = approachTargetCentre({
-      W, H, p: drawP, gaitSteps: s.p * s.requiredSteps, t,
+    const stagedCentre = approachTargetCentre({
+      W, H, p: stagingFraction(drawP), gaitSteps: s.p * s.requiredSteps, t,
       reduced: reducedRef.current,
       pointerX: s.pointerX, pointerY: s.pointerY,
       heartScale: devRef.current.heartScale,
     });
+    // Red-dot prelude: the bouncy first dot roaming the bottom
+    // half is the tap target — tapping it advances toward the
+    // second dot growing from a pixel at the staged centre.
+    // Scoring rings, shimmers and ripples centre on it. While
+    // the ball has disappeared (both hoops scored), the rings
+    // centre on the staged dot again: tapping the dot is the
+    // primary earner, the ball just intersperses it.
+    const dotPhase = bouncyDotPhase(s.step, s.requiredSteps);
+    const dot = ensureBouncyDot(W, H);
+    const hoopCycle = ballHoopCycle.current;
+    const ballActive = dotPhase.roaming && hoopCycle.phase !== "gone";
+    // Scoring centre is the ball's projected screen position:
+    // it bounces in 3D, nearer growing/pushing down-out,
+    // farther shrinking/pulling up-in (bouncyDotProject).
+    const ballProj = bouncyDotProject(dot, W, H);
+    const centre = ballActive
+      ? { ...stagedCentre, x: ballProj.x, y: ballProj.y,
+          rawX: ballProj.x, rawY: ballProj.y }
+      : stagedCentre;
     const keyboardAward = !e || e.detail === 0;
-    const point = keyboardAward ? null : scenePoint(e.clientX, e.clientY);
+    const point = keyboardAward || !e
+      ? null : scenePoint(e.clientX, e.clientY);
     const distancePx = point ? Math.hypot(point.x - centre.x, point.y - centre.y) : null;
-    // Keyboard/assistive activation has no tap centre; preserve the
-    // old one-unit accessibility path instead of scoring it as a miss.
-    const award = keyboardAward ? 1 : approachAwardForDistance(distancePx ?? Infinity, W);
+    // Base ring award. Keyboard/assistive activation has no tap
+    // centre; preserve the accessibility path (base 0.60, was
+    // flat 1) instead of scoring it as a miss. The final award
+    // multiplies this by the soft-ceiling bonus and streak
+    // milestone below, once the bounce/bar/charge/frozen state
+    // for this tap is known.
+    const baseAward = keyboardAward
+      ? APPROACH_KEYBOARD_AWARD
+      : approachAwardForDistance(distancePx ?? Infinity, W);
     const previousStep = s.step;
-    s.step = normalizeApproachProgress(previousStep + award, s.requiredSteps);
-    s.pTarget = s.step / s.requiredSteps;
-    setStep(s.step);
-    // Particles + flash: every physical/keyboard tap counts once for
-    // flash decay (100/50/25/12.5/0%), even outside the border
-    // (minimal edge burst only).
+    // Bounce factor: hitting the roaming orb (within 2.4× its
+    // radius; keyboard and thrown-ball direct hits count)
+    // builds toward the +100% bounce ceiling by consecutive
+    // hits (tracked with the streak below).
+    const fx = upgradeEffectsRef.current;
+    const bounceHit = ballActive && (keyboardAward ||
+      (distancePx !== null &&
+        distancePx <= bouncyDotPerspectiveRadius(
+          W, H, dotPhase, dot.y, dot.z) *
+          fx.bounceHitRadiusMultiplier));
+    // Hoop unlock count: a bounce hit on the unlocked ball
+    // counts toward the 10 taps that rotate the hoops in.
+    // Applied after this tap's award lands (below), so a tap
+    // that ends the roaming phase never summons hoops.
+    const hoopTapPending = ballActive &&
+      hoopCycle.phase === "tapping" && bounceHit
+      ? hoopCycle.taps + 1 : null;
+    // Tap sound (Dayne): hitting the ball boings; tapping the
+    // dot (or near it) pings, pitch shifted down and dulled
+    // the further from the target centre the tap lands.
+    if (soundRef.current) {
+      const volume = devRef.current.volume;
+      if (bounceHit) {
+        playBallTap({ volume });
+      } else {
+        const distance01 = distancePx === null
+          ? 0.15
+          : Math.min(1, distancePx / (W * 0.375));
+        playDotTap(distance01, { volume });
+      }
+    }
+    if (ballActive) {
+      const dotR = bouncyDotPerspectiveRadius(W, H, dotPhase, dot.y, dot.z);
+      // Bounce-away reaction scales with tap closeness (Dayne):
+      // none at 3× radius, normal at 2×, double tapping the
+      // ball, triple in its centre 10%. Keyboard taps have no
+      // aim point, so they get the normal reaction. A tap at
+      // 3× radius or further gets no reaction at all — no
+      // flee, no hint hop (idle hops still show the ring).
+      const reaction = keyboardAward
+        ? 1
+        : bouncyDotTapReaction(distancePx ?? Infinity, dotR);
+      if (reaction > 0) {
+        // Flee direction in room-plane coords: unproject the
+        // tap at the ball's depth first.
+        const roomTap = point
+          ? bouncyDotUnproject(point.x, point.y, dot.z, W, H)
+          : { x: dot.x - dot.hopSide * dotR, y: dot.y + dotR };
+        tapBouncyDot(dot, roomTap.x, roomTap.y, now, reaction);
+        if (bounceHit) {
+          // Caught: rainbow ripple pulses out, happy feedback
+          // on — that was right.
+          rainbowRipples.current.push({
+            x: ballProj.x, y: ballProj.y, at: now, strength: 1,
+          });
+          if (rainbowRipples.current.length > 12) {
+            rainbowRipples.current.splice(0, rainbowRipples.current.length - 12);
+          }
+          vibrate(8);
+        }
+      }
+    }
+    // Particles: every physical/keyboard tap counts once, even
+    // outside the border (minimal edge burst only). No screen
+    // flash on tap (Dayne: disabled).
     approachTapCount.current += 1;
     const tapNumber = approachTapCount.current;
-    const flashP = flashProbability(tapNumber);
-    const flashed = Math.random() < flashP;
-    if (flashed) tapFlash.current = { at: now, x: centre.x, y: centre.y };
+    // Ball gone (both hoops scored): it comes back every 20
+    // taps (Dayne), counted here; the render loop returns it
+    // once the count lands. Dot tapping earns as normal.
+    if (hoopCycle.phase === "gone" && dotPhase.roaming) {
+      hoopCycle.goneTaps += 1;
+      setBallGoneTapsLeft(
+        Math.max(0, BALL_GONE_TAPS - hoopCycle.goneTaps));
+    }
     // Tap rate over the trailing 3s drives how many sparkles this
     // tap ejects; holding ≥90% of the 3s baseline sustains growth.
     approachTapTimes.current.push(now);
@@ -847,15 +1337,92 @@ export function Intro({
       dy: point ? point.y - centre.y : null,
       viewportWidth: W,
       outerDiameterPercent: devRef.current.outerDiameterPercent,
-      award,
+      // Charge weight is by base ring award, not the final
+      // bonus-multiplied award.
+      award: baseAward,
       tapsPerSecond: tps,
       viewportHeight: H,
+      rippleReachMultiplier: fx.rippleReachMultiplier,
     });
+    // Scoring streak + border bar, read after this tap lands:
+    // the combo press above already counted, so the bar total
+    // includes this tap; a tap within the held streak's hold
+    // window merges (charge += weight, frozen satellites
+    // collect per 20 streak taps), otherwise a fresh streak
+    // starts with no satellites however high the bar is.
+    // Tracked even under reduced motion so the charge/frozen
+    // progress bonuses pay identically without the visuals.
+    const comboTotal = comboSnapshotRef.current?.().totalUnits ?? 0;
+    const holdWindowMs = rippleHoldWindowMs(comboTotal, fx.rippleHoldBonusMs);
+    const prevStreak = scoringStreak.current;
+    const rippleMerged = prevStreak !== null &&
+      rippleMergesWithPrevious(
+        (now - prevStreak.lastTapAt) * 1000, prevStreak.holdWindowMs,
+      );
+    const streakTaps = rippleMerged ? prevStreak.taps + 1 : 1;
+    const rippleCharge = rippleMerged
+      ? prevStreak.charge + burst.rippleCount +
+        fx.chargeWeightBonusPerMergedTap
+      : burst.rippleCount;
+    // Drawn satellites cap at 5/6; scoring satellites don't.
+    const rippleFrozen = rippleFrozenCount(
+      streakTaps, fx.frozenStepTaps, fx.frozenVisualMax);
+    const rippleFrozenScoring = rippleFrozenScoringCount(
+      streakTaps, fx.frozenStepTaps);
+    const consecutiveBounceHits = bounceHit
+      ? (prevStreak?.consecutiveBounceHits ?? 0) + 1 : 0;
+    const rippleHoldMs = holdWindowMs;
+    scoringStreak.current = {
+      lastTapAt: now,
+      holdWindowMs,
+      charge: rippleCharge,
+      taps: streakTaps,
+      frozenCount: rippleFrozen,
+      consecutiveBounceHits,
+    };
+    // Soft caps pay on this tap: award = base ×
+    // (1 + (bounce + bar + frozen + charge)%/100) × milestone.
+    const { award, bonus, bonusProgress } = approachAwardWithBonuses(baseAward, {
+      bounceHit,
+      consecutiveBounceHits,
+      comboTotal,
+      streakTaps,
+      frozenCount: rippleFrozenScoring,
+      charge: rippleCharge,
+      bounceTauHits: fx.bounceTauHits,
+      barCeilingPercent: fx.barCeilingPercent,
+      barTauUnits: fx.barTauUnits,
+      frozenCeilingPercent: fx.frozenCeilingPercent,
+      frozenTauSatellites: fx.frozenTauSatellites,
+      chargeCeilingPercent: fx.chargeCeilingPercent,
+      chargeTau: fx.chargeTau,
+    });
+    // Shimmer currency: bonus-percent progress fills the meter
+    // (the milestone multiplier does not mint).
+    const creditHundredths = shimmerCreditHundredths({
+      baseAward, award, bonusProgress,
+      earningsMultiplier: fx.shimmerEarningsMultiplier,
+    });
+    if (creditHundredths > 0) shimmerCreditRef.current?.(creditHundredths);
+    earningRef.current?.({
+      award, baseAward, bonusPercent: bonus.totalPercent,
+      creditHundredths, streakTaps,
+      milestoneMultiplier: bonus.milestoneMultiplier,
+    });
+    s.step = normalizeApproachProgress(previousStep + award, s.requiredSteps);
+    s.pTarget = s.step / s.requiredSteps;
+    setStep(s.step);
     if (!reducedRef.current) {
       // Tap ejection: flies out across the top 180° from the ~30px
       // ring, trending to straight up slowly so the wide fan
-      // spreads further. Centre taps eject the most.
-      for (let i = 0; i < Math.round(burst.count * devRef.current.glimmerRate); i++) {
+      // spreads further, each scrap drifting out to cover the
+      // full width by the very top. Centre taps eject the most;
+      // counts are roughly halved, scraps small and faint. The
+      // burst streams out over ~0.2s (shimmerStreamDelaySec) so
+      // it flows as a ribbon rather than appearing as one clump.
+      const ejectCount = Math.round(
+        burst.count * devRef.current.glimmerRate * fx.shimmerCountMultiplier);
+      for (let i = 0; i < ejectCount; i++) {
         const spawn = sampleVisualSpawn({
           arcHalfAngleRad: burst.arcHalfAngleRad,
           outwardVelocityPxPerSec: burst.outwardVelocityPxPerSec,
@@ -863,52 +1430,121 @@ export function Intro({
           alignRatePerSec: burst.alignRatePerSec,
           riseSpeedPxPerSec: burst.riseSpeedPxPerSec,
         });
-        tapSparkles.current.push({
+        tapSparkles.current.push(makeShimmerParticle({
           x: centre.x + spawn.offsetX,
           y: centre.y + spawn.offsetY,
           vx: spawn.vx,
           vy: spawn.vy,
-          age: 0,
-          life: (burst.lifeMinSec +
-            Math.random() * (burst.lifeMaxSec - burst.lifeMinSec)) *
-            devRef.current.glimmerLifetime,
           hue: spawn.hue,
-          size: (0.85 + Math.random() * 1.25) *
-            (Math.random() < 0.08 ? 2.1 : 1) * devRef.current.glimmerSize,
-          phase: Math.random() * Math.PI * 2,
-          glintAt: 0.2 + Math.random() * 0.6,
+          size: (TAP_SHIMMER_SIZE_MIN +
+            Math.random() * TAP_SHIMMER_SIZE_SPAN) *
+            (Math.random() < SHIMMER_LARGE_CHANCE ? SHIMMER_LARGE_SCALE : 1) *
+            devRef.current.glimmerSize * fx.shimmerSizeMultiplier,
           wander: burst.meander,
           align: spawn.alignRatePerSec,
           rise: spawn.riseSpeedPxPerSec,
-          rotation: Math.random() * Math.PI,
-          spinDir: Math.random() < 0.5 ? -1 : 1,
-          alphaScale: 1.3,
-        });
+          alphaScale: TAP_SHIMMER_ALPHA * fx.shimmerAlphaMultiplier,
+          targetX: shimmerSpreadTargetX({
+            centreX: centre.x, viewportWidth: W, arcU: spawn.arcU,
+          }),
+          delaySec: shimmerStreamDelaySec(i, ejectCount),
+        }));
       }
       if (tapSparkles.current.length > PARTICLE_CAP) {
         tapSparkles.current.splice(0, tapSparkles.current.length - PARTICLE_CAP);
       }
       // Ripples originate at the tap location (not the target
-      // zones) and expand at most ¼ phone height, interacting
-      // with the invisible award rings where the wavefront
-      // crosses them. Count/brightness scale with award.
-      for (let i = 0; i < burst.rippleCount; i++) {
+      // zones) and travel at most ¼ phone height of path. The
+      // wavefront actually bounces off the invisible award
+      // rings — solid ring reflects it, only the holes
+      // let it through, and the rings themselves are never
+      // drawn. Trace the rays once here; frames sample them.
+      //
+      // Streak merge: a tap within the held ripple's hold
+      // window combines into that ripple — held at minimum
+      // radius, charging by this tap's ripple weight (1–3 by
+      // base award) — instead of spawning a new one. Charge
+      // thickens/brightens/colours it strongly, raises its
+      // release speed only slightly (×1.5 max), and pays
+      // soft-ceiling progress (charge toward its +33%
+      // ceiling); frozen satellites (toward +33%, scoring
+      // uncapped) collect one per 20 taps
+      // merged into THIS streak, drawn up to 5 — a fresh ripple
+      // starts with none however high the bar already is.
+      //
+      // The ripple is not visually linked to the border combo
+      // bar (no tether, own colour). Instead the bar's height
+      // sets the hold window — a higher bar lets the ripple
+      // build more, and pays toward its +34% ceiling — and
+      // the time before release is a bright shimmer dropping
+      // down the bar from its highest filled point to the
+      // bottom centre eight times per hold, restarted by each
+      // tap, its last pass arriving exactly at release.
+      //
+      // The visual ripple mirrors the scoring streak computed
+      // above (same charge/taps/frozen), so what pays is what
+      // is drawn, even after a reduced-motion toggle.
+      const lastRipple = ripples.current[ripples.current.length - 1];
+      if (
+        rippleMerged && lastRipple && lastRipple.releasedAt === null &&
+        rippleMergesWithPrevious(
+          (now - lastRipple.lastTapAt) * 1000, lastRipple.holdWindowMs,
+        )
+      ) {
+        lastRipple.charge = rippleCharge;
+        lastRipple.taps = streakTaps;
+        lastRipple.lastTapAt = now;
+        lastRipple.holdWindowMs = holdWindowMs;
+        lastRipple.frozenCount = rippleFrozen;
+        lastRipple.alpha = Math.max(lastRipple.alpha, burst.rippleAlpha);
+        lastRipple.speedPxPerSec =
+          RIPPLE_SPEED_PX_PER_SEC *
+          rippleStreakStyle(lastRipple.charge).speedMultiplier;
+      } else {
+        const ripplePaths = traceRippleWavefront({
+          originX: point ? point.x : centre.x,
+          originY: point ? point.y : centre.y,
+          centreX: centre.x,
+          centreY: centre.y,
+          maxTravelPx: burst.rippleMaxRadiusPx,
+          ringRadiiPx: APPROACH_TARGET_RINGS.map(
+            (ring) => approachTargetDiameterPx(ring.diameterPercent, W) / 2,
+          ),
+          ringGapFraction: fx.rippleRingGapFraction,
+        });
         ripples.current.push({
           x: point ? point.x : centre.x,
           y: point ? point.y : centre.y,
           cx: centre.x,
           cy: centre.y,
-          at: now + i * 0.09,
-          duration: burst.rippleDurationSec,
+          at: now,
+          lastTapAt: now,
+          holdWindowMs,
+          // Mirrors the scoring streak: a fresh streak has no
+          // satellites yet, whatever the bar total is.
+          frozenCount: rippleFrozen,
+          releasedAt: null,
+          charge: rippleCharge,
+          taps: streakTaps,
+          speedPxPerSec:
+            RIPPLE_SPEED_PX_PER_SEC *
+            rippleStreakStyle(rippleCharge).speedMultiplier,
           startRadius: burst.rippleStartRadiusPx,
           maxRadius: burst.rippleMaxRadiusPx,
-          alpha: burst.rippleAlpha * (1 - i * 0.22),
-          hue: 322 + i * 26,
-          index: i,
+          alpha: burst.rippleAlpha,
+          hue: 322,
+          paths: ripplePaths,
         });
       }
-      if (ripples.current.length > 24) {
-        ripples.current.splice(0, ripples.current.length - 24);
+      // Start the bar shimmer: highest filled point → bottom
+      // centre, eight passes over this hold window, the last
+      // arriving at release.
+      rippleHoldRef.current?.(holdWindowMs / 1000);
+      // Cap 36: at 100px/s an uncharged ripple lives ~2.1s;
+      // the cap only binds under frantic tapping. A held
+      // streak ripple is the newest, never shed first.
+      if (ripples.current.length > 36) {
+        ripples.current.splice(0, ripples.current.length - 36);
       }
     }
     if (award > 0) {
@@ -916,13 +1552,20 @@ export function Intro({
       progressRef.current?.(s.step, false, s.step >= s.requiredSteps);
     }
     const previousTelemetry = approachTelemetryRef.current;
+    // Counts are by BASE ring award; lastAward is the final
+    // bonus-multiplied progress this tap actually paid.
     const awardCounts = { ...emptyApproachAwardCounts(), ...previousTelemetry.awardCounts };
-    awardCounts[String(award)] = (awardCounts[String(award)] ?? 0) + 1;
+    awardCounts[String(baseAward)] = (awardCounts[String(baseAward)] ?? 0) + 1;
     publishApproachTelemetry({
       progress: s.step,
       requiredProgress: s.requiredSteps,
       physicalTaps: previousTelemetry.physicalTaps + (keyboardAward ? 0 : 1),
       lastAward: award,
+      lastBaseAward: baseAward,
+      lastBonus: bonus,
+      lastStreakTaps: streakTaps,
+      lastBounceHit: bounceHit,
+      lastComboTotal: comboTotal,
       lastDistancePx: distancePx,
       lastDistancePercentWidth: distancePx === null ? null : (distancePx / W) * 100,
       centreX: centre.x,
@@ -932,14 +1575,16 @@ export function Intro({
       awardCounts,
       keyboardAward,
       particleTapNumber: tapNumber,
-      particleFlashProbability: flashP,
-      particleFlash: flashed,
       particleR: burst.r,
       particleCount: burst.count,
       particleSpawnRadiusMinPx: burst.spawnRadiusMinPx,
       particleSpawnRadiusMaxPx: burst.spawnRadiusMaxPx,
       particleUpwardVelocity: burst.riseSpeedPxPerSec,
       particleRippleCount: burst.rippleCount,
+      particleRippleCharge: rippleCharge,
+      particleRippleMerged: rippleMerged,
+      particleRippleFrozen: rippleFrozen,
+      particleRippleHoldMs: rippleHoldMs,
       particleVelocity: burst.outwardVelocityPxPerSec,
       particleOutside: burst.outside,
       particleTapsPerSecond: tps,
@@ -949,6 +1594,7 @@ export function Intro({
       particleBrightnessScale: sparkleMultipliers.current.brightnessScale,
       particleSpinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
       particleSustainTier: sparkleMultipliers.current.tier,
+      lastShimmerCreditHundredths: creditHundredths,
     });
     // Exact opening narration, one sparse line at a time. Fractional
     // progress cues when it crosses a threshold; if one award crosses
@@ -962,10 +1608,302 @@ export function Intro({
         )
       : null;
     if (cue) {
-      setHint("");
-      showNarration(cue.text);
+      const overrideText = cue.set.resetCount === 0
+        ? resolveStoryCue(
+            `opening-original-${cue.index + 1}`, storyOverridesRef.current)
+        : cue.text;
+      if (overrideText) {
+        setHint("");
+        showNarration(overrideText, `opening-original-${cue.index + 1}`);
+      }
     }
-    if (award > 0 && s.pTarget > 0.75) vibrate(5);
+    if (award > 0 && stagingFraction(s.pTarget) > 0.75) vibrate(5);
+    // Hoop unlock, no instruction text: each counted ball tap
+    // steps the glowing orbit dot 10% of the way around the
+    // ball, and the 10th (one full orbit) rotates the two
+    // hoops in from off screen at the very top (entrance timed
+    // from now). If this tap ended the roaming phase, the
+    // merge takes over and no hoops come.
+    if (hoopTapPending !== null) {
+      advanceBouncyDotOrbit(dot);
+      if (!bouncyDotPhase(s.step, s.requiredSteps).roaming) {
+        resetBallHoopCycle();
+      } else if (hoopTapPending >= BALL_HOOP_TAPS_TO_APPEAR) {
+        hoopCycle.phase = "hoops";
+        hoopCycle.taps = BALL_HOOP_TAPS_TO_APPEAR;
+        hoopCycle.appearedAt = now;
+        hoopCycle.scoredAt =
+          Array.from({ length: BALL_HOOP_COUNT }, () => null);
+        publishBallHoopCycle();
+        setHint("");
+        if (soundRef.current) {
+          playHoopsAppear({ volume: devRef.current.volume });
+        }
+        vibrate(14);
+      } else {
+        hoopCycle.taps = hoopTapPending;
+        publishBallHoopCycle();
+      }
+    }
+  };
+
+
+  // Ball bonus awards (hoop / direct hit): a small flat
+  // progress bonus only — no combo unit, no streak, no bonus
+  // multiplier and no Shimmer credit. Tapping the dot stays
+  // the primary way progress and Shimmer are earned; the ball
+  // is an extra activity interspersed with it.
+  const awardBallBonus = (amount: number) => {
+    const s = st.current;
+    if (s.phase !== "approach" || s.step >= s.requiredSteps) return;
+    s.step = normalizeApproachProgress(s.step + amount, s.requiredSteps);
+    s.pTarget = s.step / s.requiredSteps;
+    setStep(s.step);
+    approachTouched.current = true;
+    progressRef.current?.(s.step, false, s.step >= s.requiredSteps);
+    earningRef.current?.({
+      award: amount, baseAward: amount, bonusPercent: 0,
+      creditHundredths: 0, streakTaps: 0, milestoneMultiplier: 1,
+    });
+    publishApproachTelemetry({
+      ...approachTelemetryRef.current,
+      progress: s.step,
+      requiredProgress: s.requiredSteps,
+      lastAward: amount,
+      lastBaseAward: amount,
+      lastBonus: null,
+      lastShimmerCreditHundredths: 0,
+    });
+  };
+  // A hoop was thrown through: it glows and disappears (drawn
+  // from scoredAt), pays the small flat bonus, and when both
+  // are done the ball itself disappears for 20s — then returns
+  // for the next cycle, hoops 20% smaller.
+  const scoreHoop = (index: number, hoop?: BallHoop) => {
+    const cycle = ballHoopCycle.current;
+    if (cycle.phase !== "hoops" || cycle.scoredAt[index] !== null) return;
+    const now = performance.now() / 1000;
+    cycle.scoredAt[index] = now;
+    setHoopScores((n) => n + 1);
+    if (hoop) {
+      rainbowRipples.current.push({
+        x: hoop.x, y: hoop.y, at: now, strength: 1.7,
+      });
+      if (rainbowRipples.current.length > 12) {
+        rainbowRipples.current.splice(0, rainbowRipples.current.length - 12);
+      }
+    }
+    awardBallBonus(BALL_HOOP_AWARD);
+    if (soundRef.current) {
+      playHoopScore(
+        cycle.scoredAt.every((at) => at !== null),
+        { volume: devRef.current.volume },
+      );
+    }
+    const s = st.current;
+    if (!bouncyDotPhase(s.step, s.requiredSteps).roaming) {
+      // The bonus ended the roaming phase: merge takes over.
+      resetBallHoopCycle();
+      return;
+    }
+    if (cycle.scoredAt.every((at) => at !== null)) {
+      cycle.phase = "gone";
+      cycle.goneAt = now;
+      cycle.goneTaps = 0;
+      cycle.cycle += 1;
+      cycle.taps = 0;
+      cycle.lastCountdown = BALL_GONE_TAPS;
+      const dot = bouncyDot.current;
+      if (dot) { dot.held = false; dot.thrown = false; dot.vx = 0; dot.vy = 0; }
+      clearBallGrab();
+      setBallGoneTapsLeft(BALL_GONE_TAPS);
+      setHint("");
+      if (soundRef.current) {
+        playBallDisappear({ volume: devRef.current.volume, delay: 0.3 });
+      }
+      vibrate(18);
+    } else {
+      setHint("");
+      vibrate(12);
+    }
+    publishBallHoopCycle();
+  };
+  const scoreHoopRef = useRef(scoreHoop);
+  scoreHoopRef.current = scoreHoop;
+  const awardBallBonusRef = useRef(awardBallBonus);
+  awardBallBonusRef.current = awardBallBonus;
+
+  /* Grab-and-throw handlers for the approach button. Press
+     on/near the roaming ball: a quick release is a normal
+     tap (click scores it); holding BOUNCY_DOT_GRAB_HOLD_MS
+     or dragging BOUNCY_DOT_GRAB_DRAG_PX catches the ball,
+     which then follows the finger; release flings it with
+     the finger's velocity and suppresses the click, so a
+     throw never also scores as a tap. The ball can only be
+     caught once the hoops are in (after 10 ball taps);
+     through a hoop or hitting the other dot pays the small
+     flat ball bonus via the render loop's callbacks. */
+  const engageBallGrab = () => {
+    const grab = ballGrab.current;
+    if (!grab || grab.grabbed) return;
+    const s = st.current;
+    if (s.phase !== "approach" ||
+        !bouncyDotPhase(s.step, s.requiredSteps).roaming ||
+        ballHoopCycle.current.phase !== "hoops") {
+      clearBallGrab();
+      return;
+    }
+    grab.grabbed = true;
+    const last = grab.samples[grab.samples.length - 1] ??
+      { x: grab.startX, y: grab.startY, t: performance.now() };
+    const dot = ensureBouncyDot(window.innerWidth, window.innerHeight);
+    grabBouncyDot(dot, last.x, last.y, performance.now() / 1000,
+      window.innerWidth, window.innerHeight);
+    try {
+      grab.target?.setPointerCapture(grab.pointerId);
+    } catch { /* capture is best-effort */ }
+    setBallHeld(true);
+    setHint("");
+    if (soundRef.current) {
+      startBallHold({ volume: devRef.current.volume });
+    }
+    vibrate(8);
+  };
+  const approachPointerDown = (
+    e: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const s = st.current;
+    if (s.phase !== "approach" || reducedRef.current || e.button > 0) return;
+    const dotPhase = bouncyDotPhase(s.step, s.requiredSteps);
+    if (!dotPhase.roaming || ballGrab.current ||
+        ballHoopCycle.current.phase !== "hoops") return;
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const dot = ensureBouncyDot(W, H);
+    if (dot.held || dot.thrown) return;
+    const point = scenePoint(e.clientX, e.clientY);
+    const dotR = bouncyDotPerspectiveRadius(W, H, dotPhase, dot.y, dot.z);
+    const grabRadius = Math.max(
+      36, dotR * upgradeEffectsRef.current.bounceHitRadiusMultiplier);
+    const ballProj = bouncyDotProject(dot, W, H);
+    if (Math.hypot(point.x - ballProj.x, point.y - ballProj.y) >
+        grabRadius) return;
+    ballGrab.current = {
+      pointerId: e.pointerId,
+      startX: point.x, startY: point.y,
+      samples: [{ x: point.x, y: point.y, t: performance.now() }],
+      grabbed: false,
+      timer: window.setTimeout(engageBallGrab, BOUNCY_DOT_GRAB_HOLD_MS),
+      target: e.currentTarget,
+    };
+  };
+  const approachPointerMove = (
+    e: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    const grab = ballGrab.current;
+    if (!grab || e.pointerId !== grab.pointerId) return;
+    const point = scenePoint(e.clientX, e.clientY);
+    const nowMs = performance.now();
+    grab.samples.push({ x: point.x, y: point.y, t: nowMs });
+    grab.samples = grab.samples.filter((sample) => nowMs - sample.t <= 140);
+    if (!grab.grabbed &&
+        Math.hypot(point.x - grab.startX, point.y - grab.startY) >
+          BOUNCY_DOT_GRAB_DRAG_PX) {
+      engageBallGrab();
+    }
+    if (grab.grabbed) {
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const dot = ensureBouncyDot(W, H);
+      const dotR = bouncyDotPerspectiveRadius(
+        W, H, bouncyDotPhase(st.current.step, st.current.requiredSteps),
+        dot.y, dot.z);
+      moveHeldBouncyDot(dot, point.x, point.y, W, H, dotR);
+    }
+  };
+  const approachPointerUp = (
+    e: ReactPointerEvent<HTMLButtonElement>,
+    cancelled = false,
+  ) => {
+    const grab = ballGrab.current;
+    if (!grab || e.pointerId !== grab.pointerId) return;
+    window.clearTimeout(grab.timer);
+    if (grab.grabbed) {
+      const dot = ensureBouncyDot(window.innerWidth, window.innerHeight);
+      let vx = 0;
+      let vy = 0;
+      if (!cancelled && grab.samples.length >= 2) {
+        const last = grab.samples[grab.samples.length - 1]!;
+        const first = grab.samples.find(
+          (sample) => last.t - sample.t <= 110) ?? grab.samples[0]!;
+        const dt = Math.max(16, last.t - first.t) / 1000;
+        vx = (last.x - first.x) / dt;
+        vy = (last.y - first.y) / dt;
+      }
+      throwBouncyDot(dot, vx, vy, performance.now() / 1000);
+      // The release click must not also score as a tap.
+      suppressApproachClickUntil.current = performance.now() + 600;
+      setHint("");
+      stopBallHold();
+      if (soundRef.current) {
+        playBallRelease(
+          Math.min(1, Math.hypot(vx, vy) / 1400),
+          { volume: devRef.current.volume },
+        );
+      }
+      vibrate(5);
+    }
+    ballGrab.current = null;
+    setBallHeld(false);
+  };
+  const approachClick = (
+    e: { clientX: number; clientY: number; detail: number },
+  ) => {
+    if (performance.now() < suppressApproachClickUntil.current) {
+      suppressApproachClickUntil.current = 0;
+      return;
+    }
+    // Reduced-motion / keyboard equivalent of the throw: with
+    // the hoops in, tapping a hoop (or pressing the key) puts
+    // the ball through it, so the cycle can always complete.
+    const cycle = ballHoopCycle.current;
+    if (cycle.phase === "hoops" &&
+        bouncyDotPhase(st.current.step, st.current.requiredSteps).roaming &&
+        (reducedRef.current || e.detail === 0)) {
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      const now = performance.now() / 1000;
+      const hoops = ballHoops(W, H, {
+        cycle: cycle.cycle,
+        entrance01: reducedRef.current ? 1
+          : (now - cycle.appearedAt) / BALL_HOOP_ENTRANCE_SECONDS,
+        t: now - st.current.startedAt,
+        bob: !reducedRef.current,
+        scoredGlow01: cycle.scoredAt.map((at) =>
+          at === null ? null : (now - at) / 0.9),
+      });
+      let index = -1;
+      if (e.detail === 0) {
+        index = hoops.findIndex((hoop) => !hoop.scored);
+      } else {
+        const point = scenePoint(e.clientX, e.clientY);
+        index = hoops.findIndex((hoop) => {
+          if (hoop.scored) return false;
+          const dx = point.x - hoop.x;
+          const dy = point.y - hoop.y;
+          const cos = Math.cos(-hoop.rotation);
+          const sin = Math.sin(-hoop.rotation);
+          const localX = dx * cos - dy * sin;
+          const localY = dx * sin + dy * cos;
+          return (localX / hoop.rx) ** 2 + (localY / hoop.ry) ** 2 <= 1;
+        });
+      }
+      if (index >= 0) {
+        scoreHoop(index, hoops[index]);
+        return;
+      }
+    }
+    tapHeart(e);
   };
 
   const cameraDuration = reducedRef.current ? 0.9 : 1.8;
@@ -1310,8 +2248,8 @@ export function Intro({
   const journeyState = (): AstralJourneyState => {
     const s = st.current;
     return {
-      step: s.navStep, fork: s.fork, attempts: s.navAttempts,
-      reward: s.reward, revisited: s.revisited,
+      step: s.navStep, progress: s.navProgress, fork: s.fork,
+      attempts: s.navAttempts, reward: s.reward, revisited: s.revisited,
     };
   };
   const persistJourney = (server: boolean) => {
@@ -1321,78 +2259,310 @@ export function Intro({
     saveLocalAstralJourney(state);
     if (server) onAstralProgress?.(state);
   };
-  const advanceJourney = () => {
+  /**
+   * Advance fractional astral progress by a tapper award.
+   * Gates: progress clamps just below the fork (84) until a
+   * route is chosen and just below the house (159) until it
+   * is entered, so no award can skip either choice.
+   */
+  const advanceAstralProgress = (award: number) => {
     const s = st.current;
-    s.navStep = Math.min(ASTRAL_TOTAL_TAPS, s.navStep + 1);
+    const previous = s.navProgress;
+    const cap = !s.fork ? ASTRAL_FORK_STEP + 0.99
+      : ASTRAL_HOUSE_STEP + 0.99;
+    s.navProgress = Math.min(cap, Math.max(previous,
+      Math.round((previous + award) * 100) / 100));
+    s.navStep = Math.min(ASTRAL_TOTAL_TAPS, Math.floor(s.navProgress));
     s.navWrong = -1;
-    s.astralTarget = s.navStep / ASTRAL_TOTAL_TAPS;
+    s.astralTarget = s.navProgress / ASTRAL_TOTAL_TAPS;
     setNavStep(s.navStep);
+    setNavProgress(s.navProgress);
     astralChime(s.navStep % 12);
     vibrate(6 + (s.navStep % 5));
-    if (s.navStep === 135 && s.fork) s.reward = FORK_INFO[s.fork].reward;
-    const line = milestoneForStep(s.navStep, s.fork);
-    setHint(line || (s.navAttempts >= 3
-      ? `${segmentForStep(s.navStep).label.toLowerCase()} · ${s.navStep} of ${ASTRAL_TOTAL_TAPS}`
-      : ""));
-    persistJourney(isAstralMilestone(s.navStep));
+    if (s.navProgress >= 135 && s.fork) s.reward = FORK_INFO[s.fork].reward;
+    const crossedStep = Math.floor(s.navProgress) > Math.floor(previous)
+      ? Math.floor(s.navProgress) : null;
+    const line = crossedStep !== null ? milestoneForStep(crossedStep, s.fork) : "";
+    const signsBefore = astralSignStacks(previous);
+    const signsAfter = astralSignStacks(s.navProgress);
+    setHint(line || (signsAfter > signsBefore
+      ? `a sign lights · +${signsAfter}% stacking`
+      : s.navAttempts >= 3
+        ? `${segmentForStep(s.navStep).label.toLowerCase()} · ${s.navProgress.toFixed(1)} of ${ASTRAL_TOTAL_TAPS}`
+        : ""));
+    persistJourney(
+      signsAfter > signsBefore ||
+      (crossedStep !== null && isAstralMilestone(crossedStep)) ||
+      s.navStep >= ASTRAL_HOUSE_STEP);
   };
-  const tapAstralTarget = () => {
+  /**
+   * Astral tap FX: stardust burst + orbital rings at the
+   * tapped special star. Ring count is 1 + frozen satellites
+   * from the shared scoring streak (same mechanics as the
+   * dark room, Frozen branch included); stardust grows with
+   * tap rate, combo height and the Shimmer branch. A wrong
+   * star flares dull red and breaks the streak.
+   */
+  const spawnAstralFx = (
+    pos: { x: number; y: number },
+    opts: {
+      milestone?: boolean; wrong?: boolean; branch?: AstralFork | null;
+      frozenCount?: number;
+    } = {},
+  ) => {
+    const now = performance.now() / 1000;
+    const fxState = astralFx.current;
+    const fx = upgradeEffectsRef.current;
+    fxState.tapTimes.push(now);
+    while (fxState.tapTimes.length > 0 && fxState.tapTimes[0]! <= now - 3) {
+      fxState.tapTimes.shift();
+    }
+    fxState.streakTaps = opts.wrong ? 0 : fxState.streakTaps + 1;
+    const model = astralBurstModel({
+      tapsPerSecond: tapsPerSecond(fxState.tapTimes, now),
+      comboTotal: comboSnapshotRef.current?.().totalUnits ?? 0,
+      streakTaps: opts.frozenCount !== undefined
+        ? opts.frozenCount * fx.frozenStepTaps
+        : fxState.streakTaps,
+      frozenStepTaps: fx.frozenStepTaps,
+      frozenMax: fx.frozenVisualMax,
+      countMultiplier: fx.shimmerCountMultiplier,
+      milestone: opts.milestone,
+      branch: opts.branch ?? st.current.fork,
+      wrong: opts.wrong,
+    });
+    if (reducedRef.current) {
+      model.count = Math.max(3, Math.ceil(model.count * 0.25));
+      model.ringCount = 1;
+      model.speedPxPerSec *= 0.55;
+    }
+    const W = canvasRef.current?.clientWidth || window.innerWidth;
+    const H = canvasRef.current?.clientHeight || window.innerHeight;
+    const x = pos.x * W;
+    const y = pos.y * H;
+    fxState.particles.push(...makeAstralBurst({ x, y, at: now, model }));
+    if (fxState.particles.length > ASTRAL_PARTICLE_CAP) {
+      fxState.particles.splice(0, fxState.particles.length - ASTRAL_PARTICLE_CAP);
+    }
+    fxState.rings.push(...makeAstralRings({ x, y, at: now, model, wrong: opts.wrong }));
+    if (fxState.rings.length > ASTRAL_RING_CAP) {
+      fxState.rings.splice(0, fxState.rings.length - ASTRAL_RING_CAP);
+    }
+  };
+  /**
+   * The merged astral tapper: the dark room's mechanics in
+   * space. Accuracy rings (same diameters/base awards) centre
+   * on the special star — drift/sign/destination/rose/pearl/
+   * orbit star by segment — which orbits its journey anchor
+   * instead of bouncing like the orb. Soft-ceiling bonus =
+   * special-star hit (toward +100% by consecutive hits) +
+   * border bar (overflow past full) + frozen orbital rings
+   * (scoring uncapped, drawn capped) + ripple charge + lit
+   * star signs (+1% each, stacking to
+   * +10%), times the streak milestone, all upgrade-aware;
+   * bonus progress earns Shimmer here too.
+   * The constellation journey (segments, clusters, fork,
+   * branches, merge, decoys) is retained and interspersed:
+   * signs light as each figure completes.
+   */
+  const tapAstralTapper = (
+    e?: { clientX: number; clientY: number; detail: number },
+  ) => {
     const s = st.current;
     ensureAudio();
-    if (s.phase !== "astral" || s.revisit) return;
-    if (s.navStep >= ASTRAL_HOUSE_STEP || s.navStep === ASTRAL_FORK_STEP) return;
-    advanceJourney();
+    if (s.phase !== "astral") return;
+    if (!s.revisit && s.navStep === ASTRAL_FORK_STEP) return;
+    if (!s.revisit && s.navStep >= ASTRAL_HOUSE_STEP) return;
+    approachTapRef.current?.();
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const now = performance.now() / 1000;
+    const fx = upgradeEffectsRef.current;
+    const keyboardAward = !e || e.detail === 0;
+    const point = keyboardAward ? null : scenePoint(e.clientX, e.clientY);
+    const special = astralSpecialStarPosition({
+      step: s.navStep, fork: s.fork, timeSec: now,
+      viewportWidth: W, viewportHeight: H, reduced: reducedRef.current,
+      revisitBranch: s.revisit?.branch ?? null,
+      revisitTaps: s.revisit?.progress ?? 0,
+    });
+    const centre = { x: special.x * W, y: special.y * H };
+    const distancePx = point
+      ? Math.hypot(point.x - centre.x, point.y - centre.y) : null;
+    // Decoy stars: a tap landing on one (and nearer it than
+    // the special star) is a wrong star — attempt, streak
+    // broken, no award. Keyboard taps never hit decoys.
+    if (point && distancePx !== null) {
+      const decoys = astralDecoyPositions(
+        s.revisit
+          ? 85 + Math.min(ASTRAL_BRANCH_TAPS - 1, Math.floor(s.revisit.progress))
+          : s.navStep,
+        s.revisit?.branch ?? s.fork,
+      );
+      const decoyIndex = decoys.findIndex((pos) => {
+        const d = Math.hypot(point.x - pos.x * W, point.y - pos.y * H);
+        return d <= 34 && d < distancePx;
+      });
+      if (decoyIndex >= 0) {
+        scoringStreak.current = null;
+        rippleHoldRef.current?.(0);
+        tapDecoy(decoyIndex, true);
+        return;
+      }
+    }
+    const baseAward = keyboardAward
+      ? APPROACH_KEYBOARD_AWARD
+      : approachAwardForDistance(distancePx ?? Infinity, W);
+    // Special-star hit: within the bounce radius of the star
+    // itself (star radius ~14px, Bounce branch widens it).
+    const starHit = keyboardAward ||
+      (distancePx !== null &&
+        distancePx <= 14 * fx.bounceHitRadiusMultiplier);
+    const burst = tapBurstModel({
+      dx: point ? point.x - centre.x : null,
+      dy: point ? point.y - centre.y : null,
+      viewportWidth: W, viewportHeight: H,
+      outerDiameterPercent: devRef.current.outerDiameterPercent,
+      award: baseAward,
+      tapsPerSecond: tapsPerSecond(astralFx.current.tapTimes, now),
+      rippleReachMultiplier: fx.rippleReachMultiplier,
+    });
+    const comboTotal = comboSnapshotRef.current?.().totalUnits ?? 0;
+    const holdWindowMs = rippleHoldWindowMs(comboTotal, fx.rippleHoldBonusMs);
+    const prevStreak = scoringStreak.current;
+    const merged = prevStreak !== null &&
+      rippleMergesWithPrevious((now - prevStreak.lastTapAt) * 1000, prevStreak.holdWindowMs);
+    const streakTaps = merged ? prevStreak.taps + 1 : 1;
+    const charge = merged
+      ? prevStreak.charge + burst.rippleCount + fx.chargeWeightBonusPerMergedTap
+      : burst.rippleCount;
+    const frozen = rippleFrozenCount(
+      streakTaps, fx.frozenStepTaps, fx.frozenVisualMax);
+    const frozenScoring = rippleFrozenScoringCount(
+      streakTaps, fx.frozenStepTaps);
+    const consecutiveBounceHits = starHit
+      ? (prevStreak?.consecutiveBounceHits ?? 0) + 1 : 0;
+    scoringStreak.current = {
+      lastTapAt: now, holdWindowMs, charge, taps: streakTaps,
+      frozenCount: frozen, consecutiveBounceHits,
+    };
+    rippleHoldRef.current?.(holdWindowMs / 1000);
+    const signStacks = astralSignStacks(
+      s.revisit ? ASTRAL_TOTAL_TAPS : s.navProgress);
+    const { award, bonus, bonusProgress } = approachAwardWithBonuses(baseAward, {
+      bounceHit: starHit,
+      consecutiveBounceHits,
+      comboTotal,
+      streakTaps,
+      frozenCount: frozenScoring,
+      charge,
+      signStacks,
+      bounceTauHits: fx.bounceTauHits,
+      barCeilingPercent: fx.barCeilingPercent,
+      barTauUnits: fx.barTauUnits,
+      frozenCeilingPercent: fx.frozenCeilingPercent,
+      frozenTauSatellites: fx.frozenTauSatellites,
+      chargeCeilingPercent: fx.chargeCeilingPercent,
+      chargeTau: fx.chargeTau,
+    });
+    const creditHundredths = shimmerCreditHundredths({
+      baseAward, award, bonusProgress,
+      earningsMultiplier: fx.shimmerEarningsMultiplier,
+    });
+    if (creditHundredths > 0) shimmerCreditRef.current?.(creditHundredths);
+    earningRef.current?.({
+      award, baseAward, bonusPercent: bonus.totalPercent,
+      creditHundredths, streakTaps,
+      milestoneMultiplier: bonus.milestoneMultiplier,
+    });
+    spawnAstralFx(
+      point ? { x: point.x / W, y: point.y / H } : special,
+      {
+        branch: s.revisit?.branch ?? s.fork,
+        frozenCount: frozen,
+        milestone: baseAward >= 1.8 || bonus.signPercent >= 10 ||
+          bonus.milestoneMultiplier > 1,
+      },
+    );
+    if (s.revisit) {
+      const progress = Math.min(ASTRAL_BRANCH_TAPS,
+        Math.round((s.revisit.progress + award) * 100) / 100);
+      s.revisit = {
+        branch: s.revisit.branch,
+        taps: Math.floor(progress),
+        progress,
+      };
+      setRevisit(s.revisit);
+      astralChime(s.revisit.taps % 12);
+      vibrate(6);
+      if (progress >= ASTRAL_BRANCH_TAPS) {
+        const branch = s.revisit.branch;
+        if (!s.revisited.includes(branch)) s.revisited = [...s.revisited, branch];
+        s.revisit = null;
+        setRevisit(null);
+        setHint(FORK_INFO[branch].revisitReward);
+        persistJourney(true);
+      } else if (progress >= 25 && s.revisit.progress - award < 25) {
+        setHint(FORK_INFO[s.revisit.branch].question);
+      }
+      // The streak only shows through the Lens.
+      if (upgradeEffectsRef.current.lens &&
+          (streakTaps === 50 || streakTaps === 100 || streakTaps === 200)) {
+        setHint(`streak ${streakTaps} · ×${bonus.milestoneMultiplier} progress`);
+      }
+      return;
+    }
+    advanceAstralProgress(award);
+    // The streak only shows through the Lens.
+    if (upgradeEffectsRef.current.lens &&
+        (streakTaps === 50 || streakTaps === 100 || streakTaps === 200)) {
+      setHint(`streak ${streakTaps} · ×${bonus.milestoneMultiplier} progress`);
+    }
   };
   const tapFork = (choice: AstralFork) => {
     const s = st.current;
     ensureAudio();
     if (s.phase !== "astral" || s.navStep !== ASTRAL_FORK_STEP || s.revisit) return;
+    approachTapRef.current?.();
+    spawnAstralFx(FORK_POSITIONS[choice], { milestone: true, branch: choice });
     s.fork = choice;
     setFork(choice);
-    advanceJourney(); // the fork tap is counted tap 85
+    // The fork tap carries her from 84 to 85 progress.
+    s.navProgress = Math.max(s.navProgress, ASTRAL_FORK_STEP);
+    advanceAstralProgress(1);
     setHint(FORK_INFO[choice].whisper);
     persistJourney(true);
   };
-  const tapDecoy = (index: number) => {
+  const tapDecoy = (index: number, comboCounted = false) => {
     const s = st.current;
     ensureAudio();
     if (s.phase !== "astral") return;
+    if (!comboCounted) approachTapRef.current?.();
+    const decoyPos = astralDecoyPositions(
+      s.revisit
+        ? 85 + Math.min(ASTRAL_BRANCH_TAPS - 1, Math.floor(s.revisit.progress))
+        : s.navStep,
+      s.revisit?.branch ?? s.fork,
+    )[index];
+    if (decoyPos) spawnAstralFx(decoyPos, { wrong: true });
     s.navAttempts += 1;
     s.navWrong = 100 + index;
     s.navWrongAt = performance.now() / 1000;
     setNavAttempts(s.navAttempts);
     vibrate(18);
-    const seg = segmentForStep(s.revisit ? 85 + s.revisit.taps : s.navStep);
+    const seg = segmentForStep(
+      s.revisit ? 85 + Math.floor(s.revisit.progress) : s.navStep);
     setHint(
       s.navAttempts >= 4
-        ? `the pulsing one · ${seg.label.toLowerCase()} · ${s.navStep} of ${ASTRAL_TOTAL_TAPS}`
+        ? `the pulsing one · ${seg.label.toLowerCase()} · ${s.navProgress.toFixed(1)} of ${ASTRAL_TOTAL_TAPS}`
         : s.navAttempts >= 2 ? "follow the strongest pulse" : "not that star",
     );
     persistJourney(false);
   };
-  const tapRevisitTarget = () => {
-    const s = st.current;
-    ensureAudio();
-    if (s.phase !== "astral" || !s.revisit) return;
-    s.revisit = { branch: s.revisit.branch, taps: s.revisit.taps + 1 };
-    setRevisit(s.revisit);
-    astralChime(s.revisit.taps % 12);
-    vibrate(6);
-    if (s.revisit.taps >= ASTRAL_BRANCH_TAPS) {
-      const branch = s.revisit.branch;
-      if (!s.revisited.includes(branch)) s.revisited = [...s.revisited, branch];
-      s.revisit = null;
-      setRevisit(null);
-      setHint(FORK_INFO[branch].revisitReward);
-      persistJourney(true);
-    } else if (s.revisit.taps === 25) {
-      setHint(FORK_INFO[s.revisit.branch].question);
-    }
-  };
   const startRevisit = (branch: AstralFork) => {
     const s = st.current;
     if (s.navStep < ASTRAL_HOUSE_STEP) return;
-    s.revisit = { branch, taps: 0 };
+    s.revisit = { branch, taps: 0, progress: 0 };
     setRevisit(s.revisit);
     setHint(FORK_INFO[branch].whisper);
   };
@@ -1405,7 +2575,13 @@ export function Intro({
       setHint("follow the heartbeat first");
       return;
     }
-    if (s.navStep < ASTRAL_TOTAL_TAPS) advanceJourney(); // tap 160: enter
+    approachTapRef.current?.();
+    spawnAstralFx({ x: 0.5, y: 0.47 }, { milestone: true });
+    s.navProgress = ASTRAL_TOTAL_TAPS;
+    s.navStep = ASTRAL_TOTAL_TAPS;
+    setNavProgress(ASTRAL_TOTAL_TAPS);
+    setNavStep(ASTRAL_TOTAL_TAPS);
+    persistJourney(true);
     setHint("");
     setPhaseBoth("entering", performance.now() / 1000);
     vibrate(24);
@@ -1436,12 +2612,10 @@ export function Intro({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persistedStep, replay]);
 
-  // Transient hints only: they fade in if she lingers, then leave.
+  // Transient hints only: they fade in if she lingers, then
+  // leave. The approach carries no instruction text (Dayne):
+  // the dot, the orbiting glow and the hoops say it visually.
   useEffect(() => {
-    if (phase === "approach" && step === 0) {
-      const t = window.setTimeout(() => setHint("tap"), 8000);
-      return () => window.clearTimeout(t);
-    }
     if (phase === "surgery" && stage === "scalpel" && totalFailures < 2) {
       const t = window.setTimeout(() => setHint("the scalpel, to the right"), 4500);
       return () => window.clearTimeout(t);
@@ -1452,21 +2626,108 @@ export function Intro({
     }
   }, [phase, step, stage, totalFailures, navDone, navStep]);
 
+  /* Stage narration: every stage speaks in the opening's
+     voice (story registry). Opening keeps its thresholds;
+     revelation/surgery/astral enter here, once per instance. */
+  useEffect(() => {
+    if (phase === "ily") showStoryCue("revelation-ily");
+    else if (phase === "explode") showStoryCue("revelation-explosion");
+    else if (phase === "white") showStoryCue("revelation-white");
+    else if (phase === "surgeryFade") showStoryCue("surgery-fade");
+    else if (phase === "opening") showStoryCue("surgery-extraction");
+    else if (phase === "surgery") {
+      const cueByStage: Record<string, string> = {
+        scalpel: "surgery-scalpel", trace: "surgery-trace",
+        forceps: "surgery-forceps", position: "surgery-position",
+        longpress: "surgery-longpress", tweezers: "surgery-tweezers",
+        tapHeart: "surgery-tap-heart", dot: "surgery-dot",
+      };
+      const cueId = cueByStage[stage];
+      if (cueId) showStoryCue(cueId, `${cueId}-${totalFailures}`);
+    } else if (phase === "astral") {
+      if (revisit) showStoryCue("astral-revisit", `astral-revisit-${revisit.branch}`);
+      else if (navStep >= ASTRAL_HOUSE_STEP) showStoryCue("astral-house");
+      else if (navStep === ASTRAL_FORK_STEP) showStoryCue("astral-fork");
+      else if (fork && navProgress >= 85 && navProgress < 86) {
+        showStoryCue(fork === "rose" ? "astral-rose" : "astral-pearl");
+      } else if (navProgress >= 136) showStoryCue("astral-merge");
+      else if (navProgress >= 55) showStoryCue("astral-approach");
+      else if (navProgress >= 19) showStoryCue("astral-clusters");
+      else if (navProgress >= 1) showStoryCue("astral-drift");
+      // A sign lighting is its own small narration beat.
+      const lit = astralLitSigns(navProgress);
+      const latest = lit[lit.length - 1];
+      if (latest && navProgress < ASTRAL_HOUSE_STEP) {
+        showStoryCue("astral-sign-lit", `sign-lit-${latest.id}`,
+          ` ${latest.glyph} +1%`);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, stage, navStep, navProgress, fork, revisit?.branch, totalFailures]);
+
   /* ---------- render loop ---------- */
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    // Opaque canvas: every frame fills the whole scene, so the
+    // compositor never blends this layer against what's behind.
+    const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
     let raf = 0;
     let last = performance.now() / 1000;
     const reduced = reducedRef.current;
 
-    const resize = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(canvas.clientWidth * dpr);
-      canvas.height = Math.round(canvas.clientHeight * dpr);
+    // Cached viewport size (no per-frame layout reads) and an
+    // adaptive render resolution: full DPR while frames are
+    // cheap, stepping down only while the device is missing
+    // vsync, and back up after sustained headroom — higher fps
+    // on moto-class phones without softening fast ones.
+    let viewW = 0;
+    let viewH = 0;
+    let baseDpr = 1;
+    const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5];
+    let scaleStep = 0;
+    let intervalEmaMs = 16.7;
+    let workEmaMs = 8;
+    let framesSinceAdjust = 0;
+    // Resizing a canvas backing store clears it to opaque
+    // black; presented before the next frame draws, that is a
+    // whole-screen flash. Preserve the current frame across
+    // every resize (drawn back scaled, same task), and never
+    // resize to the size it already is.
+    const scratch = document.createElement("canvas");
+    const applyScale = () => {
+      const dpr = baseDpr * (SCALE_STEPS[scaleStep] ?? 1);
+      const nextW = Math.max(2, Math.round(viewW * dpr));
+      const nextH = Math.max(2, Math.round(viewH * dpr));
+      if (canvas.width === nextW && canvas.height === nextH) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return;
+      }
+      const hadFrame = canvas.width > 2 && canvas.height > 2;
+      if (hadFrame) {
+        scratch.width = canvas.width;
+        scratch.height = canvas.height;
+        scratch.getContext("2d")?.drawImage(canvas, 0, 0);
+      }
+      canvas.width = nextW;
+      canvas.height = nextH;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (hadFrame && viewW > 0 && viewH > 0) {
+        ctx.drawImage(scratch, 0, 0, viewW, viewH);
+      }
+      canvas.dataset.renderScale = dpr.toFixed(2);
+    };
+    const resize = () => {
+      const nextViewW = canvas.clientWidth;
+      const nextViewH = canvas.clientHeight;
+      const nextBaseDpr = Math.min(2, window.devicePixelRatio || 1);
+      if (nextViewW === viewW && nextViewH === viewH &&
+          nextBaseDpr === baseDpr) return;
+      viewW = nextViewW;
+      viewH = nextViewH;
+      baseDpr = nextBaseDpr;
+      applyScale();
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -1474,15 +2735,17 @@ export function Intro({
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
-      const now = performance.now() / 1000;
+      const frameStartMs = performance.now();
+      const now = frameStartMs / 1000;
+      const rawDtMs = (now - last) * 1000;
       const dt = Math.min(0.05, now - last);
       last = now;
       const s = st.current;
-      const W = canvas.clientWidth;
-      const H = canvas.clientHeight;
+      const W = viewW;
+      const H = viewH;
       if (W === 0 || H === 0) return;
       const t = now - s.startedAt;
-      const phaseT = now - s.phaseStart;
+      let phaseT = now - s.phaseStart;
       // One rhythm drives visual pulse, ECG trace and audio: late lub-dub in
       // the room, clinical beeps in surgery, rapid destabilization after a
       // first failure, then flatline through death or the opened heart.
@@ -1513,24 +2776,37 @@ export function Intro({
         if (soundRef.current && audioRef.current && audioRef.current.state === "running") {
           const at = audioRef.current.currentTime + 0.01;
           if (s.phase === "approach" || s.phase === "ily") {
-            const late = smooth(0.72, 1, s.phase === "ily" ? 1 : s.p);
+            const late = smooth(0.72, 1, s.phase === "ily" ? 1 : stagingFraction(s.p));
             const vol = late * late * 0.5;
             thump(at, 62, vol);
             thump(at + s.beatPeriod * 0.19, 50, vol * 0.68);
+          } else if (s.phase === "really") {
+            // Low-volume surgery opening audio blending in under
+            // the quiet pink noise as the words fade (Dayne):
+            // a faint heartbeat and ECG, building slightly.
+            const q = clamp01(phaseT / REVELATION_TIMING.reallySeconds);
+            const vol = 0.035 + 0.065 * q;
+            thump(at, 58, vol);
+            thump(at + s.beatPeriod * 0.19, 48, vol * 0.68);
+            ecgBeep(at, 990, 0.01 + 0.028 * q);
           } else if ((s.phase === "surgery" || s.phase === "surgeryFade") && !heartOpen) {
             const cf = smooth(0, 2.2, now - s.surgeryAt);
-            thump(at, 58, 0.3 * (1 - cf) * (1 - destabilize * 0.6));
-            thump(at + s.beatPeriod * 0.19, 48, 0.2 * (1 - cf) * (1 - destabilize * 0.6));
+            // Through the fade the surgery audio stays low under
+            // the second reverse swell; on the cut to surgery it
+            // switches to full volume alone, sounding louder.
+            const fadeScale = s.phase === "surgeryFade" ? 0.35 : 1;
+            thump(at, 58, 0.3 * fadeScale * (1 - cf) * (1 - destabilize * 0.6));
+            thump(at + s.beatPeriod * 0.19, 48, 0.2 * fadeScale * (1 - cf) * (1 - destabilize * 0.6));
             ecgBeep(
               at,
               rapid ? 1180 : lerp(990, 860, destabilize),
-              (rapid ? 0.14 : 0.11) * cf * (1 - destabilize * 0.25),
+              (rapid ? 0.14 : 0.11) * fadeScale * cf * (1 - destabilize * 0.25),
             );
           }
         }
         // Passive: virtually none at first, rising with progress.
-        if (s.phase === "approach") emitSparkles(s.p);
-        if ((s.phase === "approach" && s.p > 0.86) || (s.phase === "surgery" && !heartOpen)) {
+        if (s.phase === "approach") emitSparkles(stagingFraction(s.p));
+        if ((s.phase === "approach" && stagingFraction(s.p) > 0.86) || (s.phase === "surgery" && !heartOpen)) {
           vibrate(rapid ? 10 : 5);
         }
       }
@@ -1586,8 +2862,12 @@ export function Intro({
         approachTapTimes.current = [];
         sparkleSustain.current = emptySparkleSustain();
         sparkleMultipliers.current = sparkleSustainMultipliers(0);
-        tapFlash.current = null;
         ripples.current = [];
+        scoringStreak.current = null;
+        bouncyDot.current = null;
+        resetBallHoopCycle();
+        rainbowRipples.current = [];
+        rippleHoldRef.current?.(0);
         setDeaths(s.deaths);
         setRequiredSteps(s.requiredSteps);
         setStep(0);
@@ -1615,6 +2895,63 @@ export function Intro({
         onDone();
         return;
       }
+      // Recompute phaseT after the transitions above. It was
+      // measured against the previous phase's start, so on the
+      // approach -> ily transition frame the camera tilt read
+      // phaseT as huge and drew one frame already looking at
+      // the heart from above before the actual rotation
+      // (Dayne's one-frame flicker). Every phase now draws
+      // from its own start, transition frame included.
+      phaseT = now - s.phaseStart;
+
+      // Ambient progressive music + reverse-swell choreography
+      // (openingAudio.ts): music layers build with approach
+      // progress, duck under the camera swell, peak through
+      // the kaleidoscope, cut to silence on the white, pink
+      // noise builds under the words and the subtler second
+      // swell peaks through the surgery fade.
+      updateAmbientMusic({
+        enabled: soundRef.current,
+        phase: s.phase,
+        progress01: p,
+        volume: devRef.current.volume,
+        reduced,
+      });
+      updateRevelationSwell({
+        enabled: soundRef.current,
+        phase: s.phase,
+        phaseT,
+        cameraSeconds: reduced ? 0.9 : 1.8,
+        explodeSeconds: reduced
+          ? REVELATION_TIMING.explosionReducedSeconds
+          : REVELATION_TIMING.explosionSeconds,
+        reallySeconds: REVELATION_TIMING.reallySeconds,
+        surgeryFadeSeconds: 4,
+        volume: devRef.current.volume,
+        reduced,
+      });
+      // One-shot staging sounds on gradual threshold crossings
+      // (the window keeps Dev jumps from firing them): the orb
+      // transforming into the heart, the heart laying down,
+      // and it settling flat.
+      {
+        const stagingNow = stagingFraction(p);
+        if (s.phase === "approach" && soundRef.current) {
+          const prev = prevStagingRef.current;
+          const crossed = (th: number) =>
+            prev < th && stagingNow >= th && prev > th - 0.08;
+          const volume = devRef.current.volume;
+          if (crossed(0.54)) playOrbTransform({ volume });
+          if (crossed((OPENING_TIMING.layDownStartClick - 1) / STEPS)) {
+            playHeartLayDown({ volume });
+          }
+          if (crossed(OPENING_TIMING.layDownEndClick / STEPS)) {
+            playHeartSettled({ volume });
+          }
+        }
+        prevStagingRef.current = stagingNow;
+      }
+
       s.astralP += (s.astralTarget - s.astralP) * Math.min(1, dt * (reduced ? 4 : 1.7));
 
       const ctxA = audioRef.current;
@@ -1685,7 +3022,7 @@ export function Intro({
         }
         let level = 0.08; // settled room tone relative level
         if (s.phase === "surgeryFade") level = noiseCurve(clamp01(phaseT / 4));
-        const target = soundRef.current ? level * devRef.current.noiseScale * devRef.current.noiseVolume * 0.045 * (reduced ? 0.4 : 1) : 0;
+        const target = soundRef.current ? level * devRef.current.noiseScale * devRef.current.noiseVolume * 0.045 * (reduced ? 0.4 : 1) * (s.phase === "surgeryFade" ? 0.35 : 1) : 0;
         noiseRef.current.gain.gain.setTargetAtTime(target, ctxA.currentTime, 0.18);
       } else if (noiseRef.current && ctxA) {
         noiseRef.current.gain.gain.setTargetAtTime(0, ctxA.currentTime, 0.25);
@@ -1710,30 +3047,174 @@ export function Intro({
           sizeScale: sparkleMultipliers.current.sizeScale,
           spinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
         };
-        drawSparkles(ctx, sparkles.current, dt, t, sparkleOpts);
-        drawRoom(ctx, W, H, t, p, pulse, s.pointerX, s.pointerY, 0, devRef.current, s.p * s.requiredSteps, reduced);
-        // Tap ripples + ejected sparkles in front of the room.
-        drawRipples(ctx, ripples.current, now, W);
-        drawSparkles(ctx, tapSparkles.current, dt, t, sparkleOpts);
-        // Tap flash: 100/50/25/12.5/0% by tap number, then never.
-        const flash = tapFlash.current;
-        if (flash) {
-          const age = now - flash.at;
-          const dur = reduced ? 0.34 : 0.22;
-          if (age < dur) {
-            const u = 1 - age / dur;
-            const fr = Math.min(W, H) * 0.42;
-            const grad = ctx.createRadialGradient(flash.x, flash.y, 0, flash.x, flash.y, fr);
-            const a = (reduced ? 0.16 : 0.34) * u * u;
-            grad.addColorStop(0, `rgba(255,240,248,${a})`);
-            grad.addColorStop(0.35, `rgba(255,143,171,${a * 0.55})`);
-            grad.addColorStop(1, "rgba(255,46,136,0)");
-            ctx.fillStyle = grad;
-            ctx.fillRect(flash.x - fr, flash.y - fr, fr * 2, fr * 2);
-          } else {
-            tapFlash.current = null;
+        drawSparkles(ctx, sparkles.current, dt, t, { ...sparkleOpts, viewportHeight: H, viewportWidth: W });
+        // Staged room/second dot: prelude holds staging at 0, so
+        // the second dot is a single pixel at the centre where
+        // the first dot was, then grows through the old staging.
+        const stagingP = stagingFraction(p);
+        drawRoom(ctx, W, H, t, stagingP, pulse, s.pointerX, s.pointerY, 0, devRef.current, s.p * s.requiredSteps, reduced);
+        // Bouncy first dot: small minimalist orb, jumping erratically around the bottom half,
+        // bouncing away from taps with rainbow ripples; returns
+        // and merges into the second dot as orb depth forms.
+        const dotPhase = bouncyDotPhase(s.step, s.requiredSteps);
+        if (dotPhase.present) {
+          const dot = ensureBouncyDot(W, H);
+          if (!dotPhase.roaming && !dotPhase.returning) {
+            // Still the tiny centre dot, swelling toward orb size.
+            dot.x = W / 2;
+            dot.y = H * 0.46;
+            dot.z = 0.5;
+            dot.vz = 0;
+            dot.dropped = false;
           }
+          // Hoop cycle transitions. The merge always wins: if
+          // roaming ends mid-cycle the ball comes back to merge.
+          const cycle = ballHoopCycle.current;
+          if (dotPhase.returning && cycle.phase !== "tapping") {
+            resetBallHoopCycle();
+          }
+          if (dotPhase.roaming && cycle.phase === "gone") {
+            const remaining = BALL_GONE_TAPS - cycle.goneTaps;
+            if (remaining <= 0) {
+              // 20 taps up: the ball returns with a glow pop, taps
+              // reset, next hoops 20% smaller (cycle already
+              // incremented when it disappeared).
+              cycle.phase = "tapping";
+              cycle.taps = 0;
+              cycle.scoredAt =
+                Array.from({ length: BALL_HOOP_COUNT }, () => null);
+              cycle.returnGlowAt = now;
+              cycle.announced = true;
+              cycle.goneTaps = 0;
+              cycle.lastCountdown = -1;
+              dot.x = W / 2;
+              dot.y = H * 0.72;
+              dot.vx = dot.hopSide * 170;
+              dot.vy = -540;
+              dot.z = 0.35;
+              dot.vz = 0.7; // returns bouncing toward the viewer
+              dot.dropped = true;
+              dot.held = false;
+              dot.thrown = false;
+              dot.happyUntil = now + 0.8;
+              dot.lastHopAt = now;
+              resetBouncyDotOrbit(dot);
+              setBallGoneTapsLeft(null);
+              publishBallHoopCycle();
+              setHint("");
+              if (soundRef.current) {
+                playBallAppear({ volume: devRef.current.volume });
+              }
+              vibrate(10);
+            } else if (remaining !== cycle.lastCountdown) {
+              // Tap countdown stays in state/aria only — no
+              // instruction text on screen.
+              cycle.lastCountdown = remaining;
+              setBallGoneTapsLeft(remaining);
+            }
+          }
+          if (dotPhase.roaming && cycle.phase === "tapping" &&
+              !cycle.announced) {
+            // The ball just unlocked (popped out) with its
+            // glowing orbit dot at the top — no instructions.
+            cycle.announced = true;
+            if (soundRef.current) {
+              playBallAppear({
+                volume: devRef.current.volume, strength: 0.65,
+              });
+            }
+          }
+          const dotR = bouncyDotPerspectiveRadius(
+            W, H, dotPhase, dot.y, dot.z) * (1 + pulse * 0.05);
+          const hoops = dotPhase.roaming && cycle.phase !== "tapping"
+            ? ballHoops(W, H, {
+                cycle: cycle.phase === "gone"
+                  ? Math.max(0, cycle.cycle - 1) : cycle.cycle,
+                entrance01: reduced ? 1
+                  : (now - cycle.appearedAt) / BALL_HOOP_ENTRANCE_SECONDS,
+                t,
+                bob: !reduced,
+                scoredGlow01: cycle.scoredAt.map((at) =>
+                  at === null ? null : (now - at) / 0.9),
+              })
+            : [];
+          const stagedCentre = approachTargetCentre({
+            W, H, p: stagingP, gaitSteps: s.p * s.requiredSteps, t,
+            reduced, pointerX: s.pointerX, pointerY: s.pointerY,
+            heartScale: devRef.current.heartScale,
+          });
+          // While the ball is disappeared it neither moves nor
+          // scores; dot tapping carries the earning.
+          const bounced = cycle.phase === "gone" ? false
+            : stepBouncyDot(dot, dt, W, H, dotR, now, {
+            roaming: dotPhase.roaming,
+            returning: dotPhase.returning,
+            reduced,
+            mergeTarget: { x: stagedCentre.x, y: stagedCentre.y },
+            // Bonus throws only: through a hoop pays the small
+            // flat BALL_HOOP_AWARD with no Shimmer (scoreHoop),
+            // a direct hit on the other dot less still. Neither
+            // is a tap; tapping the dot earns.
+            hoops,
+            onHoopScore: (hoop) => scoreHoopRef.current(hoop.index, hoop),
+            throwTarget: cycle.phase === "hoops" ? {
+              x: stagedCentre.x, y: stagedCentre.y,
+              r: Math.max(26, dotR * 1.4),
+            } : undefined,
+            onThrowHit: () => {
+              awardBallBonusRef.current(BALL_THROW_DOT_AWARD);
+              setHint("");
+              if (soundRef.current) {
+                const volume = devRef.current.volume;
+                playBallTap({ volume, strength: 0.9 });
+                playDotTap(0, { volume, strength: 0.7, delay: 0.02 });
+              }
+            },
+          });
+          if (bounced) {
+            const bounceProj = bouncyDotProject(dot, W, H);
+            rainbowRipples.current.push({
+              x: bounceProj.shadowX, y: bounceProj.shadowY,
+              at: now, strength: 0.45,
+            });
+            if (rainbowRipples.current.length > 12) {
+              rainbowRipples.current.splice(
+                0, rainbowRipples.current.length - 12);
+            }
+          }
+          if (upgradeEffectsRef.current.bounceTrail && dotPhase.roaming &&
+              cycle.phase !== "gone" && !reduced) {
+            const trailProj = bouncyDotProject(dot, W, H);
+            orbTrail.current.push({ x: trailProj.x, y: trailProj.y, at: now });
+            orbTrail.current = orbTrail.current.filter((pt) => now - pt.at < 0.55);
+            orbTrail.current.forEach((pt, i) => {
+              const age = (now - pt.at) / 0.55;
+              ctx.fillStyle = `hsla(${rainbowRippleHue(age, i / 12).toFixed(0)}, 100%, 72%, ${(1 - age) * 0.5})`;
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, Math.max(1, dotR * (1 - age) * 0.55), 0, Math.PI * 2);
+              ctx.fill();
+            });
+          } else if (orbTrail.current.length) {
+            orbTrail.current = [];
+          }
+          drawBouncyDot(ctx, W, H, now, t, pulse, reduced, dot,
+            dotPhase, rainbowRipples.current, stagedCentre, hoops, {
+              // Glowing orbit dot around the ball (10% of a
+              // circle per counted tap; full orbit = hoops).
+              showOrbit: dotPhase.roaming && cycle.phase !== "gone",
+              // Vanish glow/fade after both hoops; return pop glow.
+              ballAlpha: cycle.phase === "gone"
+                ? Math.max(0, 1 - (now - cycle.goneAt) / 0.7) : 1,
+              ballGlow01: cycle.phase === "gone"
+                ? Math.min(1, (now - cycle.goneAt) / 0.7)
+                : cycle.returnGlowAt > 0 &&
+                    now - cycle.returnGlowAt < 0.6
+                  ? 1 - (now - cycle.returnGlowAt) / 0.6 : 0,
+            });
         }
+        // Tap ripples + ejected sparkles in front of the room.
+        drawRipples(ctx, ripples.current, now, W, H, reduced, rippleSound);
+        drawSparkles(ctx, tapSparkles.current, dt, t, { ...sparkleOpts, viewportHeight: H, viewportWidth: W });
       } else if (s.phase === "ily") {
         // Camera ascends/tilts to directly above heart on podium; existing
         // glimmers finish, no new ones are released.
@@ -1745,10 +3226,10 @@ export function Intro({
           sizeScale: sparkleMultipliers.current.sizeScale,
           spinRadPerSec: sparkleMultipliers.current.spinRadPerSec,
         };
-        drawSparkles(ctx, sparkles.current, dt, t, ilySparkleOpts);
+        drawSparkles(ctx, sparkles.current, dt, t, { ...ilySparkleOpts, viewportHeight: H, viewportWidth: W });
         drawRoom(ctx, W, H, t, 1, pulse, s.pointerX * (1 - q), s.pointerY * (1 - q), q, devRef.current);
-        drawRipples(ctx, ripples.current, now, W);
-        drawSparkles(ctx, tapSparkles.current, dt, t, ilySparkleOpts);
+        drawRipples(ctx, ripples.current, now, W, H, reduced, rippleSound);
+        drawSparkles(ctx, tapSparkles.current, dt, t, { ...ilySparkleOpts, viewportHeight: H, viewportWidth: W });
         if (phaseT > cameraDur) drawIly(ctx, W, H, phaseT - cameraDur, pulse, reduced);
       } else if (s.phase === "explode") {
         drawExplosion(ctx, W, H, t, clamp01(phaseT / (reduced
@@ -1762,7 +3243,8 @@ export function Intro({
       } else if (s.phase === "astral" || s.phase === "entering") {
         const enterQ = s.phase === "entering" ? smooth(0, 1.4, phaseT) : 0;
         drawAstral(ctx, W, H, t, s.astralP, pulse, s.pointerX, s.pointerY, enterQ, reduced,
-          { step: s.navStep, fork: s.fork, attempts: s.navAttempts, wrong: s.navWrong, wrongAt: s.navWrongAt, revisit: s.revisit, now });
+          { step: s.navStep, progress: s.navProgress, fork: s.fork, attempts: s.navAttempts, wrong: s.navWrong, wrongAt: s.navWrongAt, revisit: s.revisit, now, showTargetRings: devRef.current.showTargetRings },
+          astralFx.current);
       } else {
         const fadeIn = 1;
         const surgeryView = {
@@ -1806,18 +3288,52 @@ export function Intro({
               { step: 0, fork: null, attempts: 0, wrong: -1, wrongAt: 0, revisit: null, now });
             ctx.restore();
           }
+        } else if (s.phase === "surgeryFade") {
+          // Gradual fade in to the surgery (Dayne): blurry at
+          // first, shifting into focus as the second reverse
+          // swell crescendos to its peak at the cut, the white
+          // lifting gradually over it.
+          const q = clamp01(phaseT / 4);
+          const blurPx = (reduced ? 6 : 13) * (1 - smooth(0.04, 0.96, q));
+          ctx.save();
+          if (blurPx > 0.2) ctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+          drawSurgery(ctx, W, H, t, pulse, fadeIn, beatPhase, s.beatPeriod, flatAmt, surgeryView);
+          ctx.restore();
+          ctx.fillStyle = `rgba(255,255,255,${Math.pow(1 - q, 1.6)})`;
+          ctx.fillRect(0, 0, W, H);
+          drawGrain(ctx, W, H, noiseCurve(q) * devRef.current.noiseScale * (reduced ? 0.5 : 1), t);
         } else {
           drawSurgery(ctx, W, H, t, pulse, fadeIn, beatPhase, s.beatPeriod, flatAmt, surgeryView);
-          if (s.phase === "surgeryFade") {
-            const q = clamp01(phaseT / 4);
-            ctx.fillStyle = `rgba(255,255,255,${1 - q})`;
-            ctx.fillRect(0, 0, W, H);
-            drawGrain(ctx, W, H, noiseCurve(q) * devRef.current.noiseScale * (reduced ? 0.5 : 1), t);
-          }
           if (s.phase === "dying") {
             ctx.fillStyle = `rgba(0,0,0,${smooth(0.45, 2.2, phaseT)})`;
             ctx.fillRect(0, 0, W, H);
           }
+        }
+      }
+
+      // Adaptive resolution: interval EMA catches GPU-bound
+      // frames, work EMA catches JS/canvas-bound ones. Step
+      // down promptly when vsync is being missed — and never
+      // back up within a mount: stepping up under tap load
+      // re-missed vsync, stepped down again, and every
+      // backing-store resize risked a presented blank frame
+      // (the whole-screen tap flash). Monotonic down only.
+      // Spikes (tab switch, GC) are ignored.
+      if (rawDtMs > 0 && rawDtMs < 100) {
+        intervalEmaMs = intervalEmaMs * 0.92 + rawDtMs * 0.08;
+      }
+      const workMs = performance.now() - frameStartMs;
+      if (workMs < 100) workEmaMs = workEmaMs * 0.92 + workMs * 0.08;
+      framesSinceAdjust += 1;
+      if (framesSinceAdjust >= 45) {
+        framesSinceAdjust = 0;
+        if (
+          (intervalEmaMs > 20 || workEmaMs > 14) &&
+          scaleStep < SCALE_STEPS.length - 1
+        ) {
+          scaleStep += 1;
+          intervalEmaMs = 16.7;
+          applyScale();
         }
       }
     };
@@ -1830,7 +3346,7 @@ export function Intro({
   }, []);
 
   useEffect(() => () => {
-    if (audioRef.current) void audioRef.current.close().catch(() => undefined);
+    stopOpeningAudio();
   }, []);
 
   // First encounter with the star map: only the destination star is bright;
@@ -2112,10 +3628,12 @@ export function Intro({
     let scale = Math.min(window.devicePixelRatio || 1, 1) * 0.55;
     const render = (now: number) => {
       raf = requestAnimationFrame(render);
-      if (now - lastFrame < 33) return; // cap ~30fps for moto-class phones
-      const frameMs = now - lastFrame;
+      // No fps cap (was ~30fps): run at display rate and let
+      // adaptive resolution hold it — soft billows upscale
+      // cleanly, so resolution is the right thing to trade.
+      const frameMs = lastFrame === 0 ? 16.7 : now - lastFrame;
       lastFrame = now;
-      if (frameMs > 55 && scale > 0.3) scale *= 0.78; // adaptive resolution
+      if (frameMs > 26 && frameMs < 100 && scale > 0.3) scale *= 0.8;
       const width = Math.max(2, Math.floor(canvas.clientWidth * scale));
       const height = Math.max(2, Math.floor(canvas.clientHeight * scale));
       if (canvas.width !== width || canvas.height !== height) {
@@ -2162,6 +3680,9 @@ export function Intro({
       s.p = s.step / s.requiredSteps; s.pTarget = s.p;
       setRequiredSteps(s.requiredSteps); setStep(s.step);
       resetApproachTelemetry(s.step, s.requiredSteps);
+      bouncyDot.current = null;
+      resetBallHoopCycle();
+      rainbowRipples.current = [];
       clearNarration(); setHint("");
       setPhaseBoth("approach", now);
     };
@@ -2199,16 +3720,18 @@ export function Intro({
       setRequiredSteps(s.requiredSteps);
       setStep(s.step);
       resetApproachTelemetry(s.step, s.requiredSteps);
+      bouncyDot.current = null;
+      resetBallHoopCycle();
       clearNarration();
       setHint("");
       setPhaseBoth("approach", now);
     } else switch (devJump.scene) {
       case "circle": approachTo(0); break;
-      case "orb": approachTo(0.47); break; // clear-orb dwell, pre-transform
-      case "room": approachTo(0.6); break;
-      case "clear-heart": approachTo(230 / 280); break; // upright dwell 209–250, podium rising
-      case "mid-pitch": approachTo(260 / 280); break; // lay-down 251–270, mid-pitch
-      case "laid-down": approachTo(276 / 280); break; // laid-down final approach 271–280
+      case "orb": approachTo((80 + 132) / 360); break; // clear-orb dwell, pre-transform
+      case "room": approachTo((80 + 168) / 360); break;
+      case "clear-heart": approachTo((80 + 230) / 360); break; // upright dwell, podium rising
+      case "mid-pitch": approachTo((80 + 260) / 360); break; // lay-down
+      case "laid-down": approachTo((80 + 276) / 360); break; // laid-down final approach
       case "ily":
         s.step = s.requiredSteps; s.p = 1; s.pTarget = 1; setStep(s.step);
         resetApproachTelemetry(s.step, s.requiredSteps);
@@ -2239,6 +3762,8 @@ export function Intro({
           : devJump.scene === "astral-merge" ? 135
           : devJump.scene === "planet" ? ASTRAL_HOUSE_STEP : 85;
         s.navStep = jumpStep;
+        s.navProgress = jumpStep;
+        setNavProgress(jumpStep);
         s.fork = devJump.scene === "astral-rose" ? "rose"
           : devJump.scene === "astral-pearl" ? "pearl"
           : jumpStep > ASTRAL_FORK_STEP ? (s.fork ?? "rose") : null;
@@ -2303,12 +3828,8 @@ export function Intro({
   };
   const shownBloodHints = bloodHintCount(totalFailures);
   const astralSeg = segmentForStep(navStep);
-  const astralTarget = revisit
-    ? branchPosition(revisit.branch, Math.min(ASTRAL_BRANCH_TAPS - 1, revisit.taps))
-    : astralTargetPosition(navStep, fork);
-  const astralDecoys = revisit
-    ? astralDecoyPositions(85 + Math.min(ASTRAL_BRANCH_TAPS - 1, revisit.taps), revisit.branch)
-    : astralDecoyPositions(navStep, fork);
+  const astralSpecial = astralSpecialStarKind(navStep, fork, Boolean(revisit));
+  const astralSignsLit = astralLitSigns(revisit ? ASTRAL_TOTAL_TAPS : navProgress);
   const astralTargetLabel = revisit
     ? `Pulsing ${revisit.branch} star ${revisit.taps + 1} of ${ASTRAL_BRANCH_TAPS} on the revisit`
     : astralSeg.id === "drift" ? `Pulsing drift star ${navStep + 1} of ${ASTRAL_TOTAL_TAPS}`
@@ -2364,17 +3885,69 @@ export function Intro({
       {phase === "approach" && (
         <button
           type="button"
-          aria-label={step === 0 ? "Tap the red dot" : "Tap the heart to come closer"}
+          aria-label={step === 0 ? "Tap the red dot"
+            : bouncyDotPhase(step, requiredSteps).roaming
+              ? ballHoopSnapshot.phase === "gone"
+                ? `Tap the dot; the ball returns in ${ballGoneTapsLeft ?? BALL_GONE_TAPS} taps`
+                : ballHoopSnapshot.phase === "hoops"
+                  ? "Tap the dot, or hold and throw the ball through both hoops"
+                  : `Tap the dot; tap the ball ${BALL_HOOP_TAPS_TO_APPEAR - ballHoopSnapshot.taps} more times to reveal the hoops`
+              : "Tap the heart to come closer"}
           data-tap-combo="exclude"
           data-approach-target="75"
-          data-approach-progress={step.toFixed(1)}
+          data-approach-progress={step.toFixed(2)}
           data-approach-required={requiredSteps}
           data-approach-last-award={approachTelemetry.lastAward ?? ""}
+          data-approach-last-base-award={approachTelemetry.lastBaseAward ?? ""}
+          data-approach-last-bonus-percent={approachTelemetry.lastBonus?.totalPercent ?? ""}
+          data-approach-last-bonus-breakdown={approachTelemetry.lastBonus
+            ? `bounce${approachTelemetry.lastBonus.bouncePercent}/bar${approachTelemetry.lastBonus.barPercent}/frozen${approachTelemetry.lastBonus.frozenPercent}/charge${approachTelemetry.lastBonus.chargePercent}/sign${approachTelemetry.lastBonus.signPercent}`
+            : ""}
+          data-approach-streak-taps={approachTelemetry.lastStreakTaps ?? ""}
+          data-approach-milestone={approachTelemetry.lastBonus?.milestoneMultiplier ?? ""}
+          data-approach-consecutive-hits={approachTelemetry.lastBonus?.consecutiveBounceHits ?? ""}
           data-approach-last-distance-px={approachTelemetry.lastDistancePx?.toFixed(2) ?? ""}
           data-approach-physical-taps={approachTelemetry.physicalTaps}
-          onClick={tapHeart}
-          className="absolute inset-0 z-10 bg-transparent outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-pink-300/40"
+          data-hoop-scores={hoopScores}
+          data-hoop-state={ballHoopSnapshot.phase}
+          data-hoop-taps={ballHoopSnapshot.taps}
+          data-ball-orbit-degrees={ballHoopSnapshot.taps * 36}
+          data-ball-orbit-dots={Math.min(10, ballHoopSnapshot.taps + 1)}
+          data-lens={upgradeTiers.lens >= 1 ? "on" : "off"}
+          data-hoop-cycle={ballHoopSnapshot.cycle}
+          data-hoop-scale={ballHoopScale(ballHoopSnapshot.cycle).toFixed(3)}
+          data-hoops-remaining={ballHoopSnapshot.scoredAt
+            .filter((at) => at === null).length}
+          data-ball-gone-taps={ballGoneTapsLeft ?? ""}
+          data-bouncy-dot={ballHeld ? "held"
+            : ballHoopSnapshot.phase === "gone" &&
+                bouncyDotPhase(step, requiredSteps).roaming
+              ? "gone"
+              : bouncyDotPhase(step, requiredSteps).roaming
+                ? "roaming"
+                : bouncyDotPhase(step, requiredSteps).returning
+                  ? "returning" : ""}
+          onPointerDown={approachPointerDown}
+          onPointerMove={approachPointerMove}
+          onPointerUp={(e) => approachPointerUp(e)}
+          onPointerCancel={(e) => approachPointerUp(e, true)}
+          onClick={approachClick}
+          style={{ touchAction: "none" }}
+          className="absolute inset-0 z-10 bg-transparent outline-none [-webkit-tap-highlight-color:transparent] [@media(hover:hover)]:focus-visible:ring-1 [@media(hover:hover)]:focus-visible:ring-inset [@media(hover:hover)]:focus-visible:ring-pink-300/40"
         />
+      )}
+      {/* The streak only shows through the Lens. */}
+      {phase === "approach" && upgradeTiers.lens >= 1 &&
+        (approachTelemetry.lastBonus?.milestoneMultiplier ?? 1) > 1 && (
+        <p
+          role="status"
+          data-approach-milestone-pill={approachTelemetry.lastBonus!.milestoneMultiplier}
+          className="ily-rise pointer-events-none absolute inset-x-0 bottom-[9%] z-20 text-center text-[13px] font-bold tracking-[0.35em] text-[#ffd166]"
+          style={{ textShadow: "0 0 14px rgba(255,209,102,0.55)" }}
+        >
+          streak {approachTelemetry.lastStreakTaps} · ×
+          {approachTelemetry.lastBonus!.milestoneMultiplier}
+        </p>
       )}
       {phase === "ily" && (
         <button
@@ -2400,28 +3973,23 @@ export function Intro({
           </button>
           {revisit ? (
             <>
-              {astralDecoys.map((pos, i) => (
-                <button key={`revisit-decoy-${i}`} type="button"
-                  aria-label={`Dim astral star ${i + 1}`}
-                  onClick={() => tapDecoy(i)}
-                  className="absolute z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60"
-                  style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
-                />
-              ))}
-              <button type="button" aria-label={astralTargetLabel}
+              <button type="button" aria-label={`${astralTargetLabel}. Tap near the ${astralSpecial.title}; closer taps earn more.`}
+                data-tap-combo="exclude"
                 data-astral-step={navStep} data-astral-revisit={revisit.taps}
-                onClick={tapRevisitTarget}
-                className="absolute z-20 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pink-200"
-                style={{ left: `${astralTarget.x * 100}%`, top: `${astralTarget.y * 100}%` }}
+                data-astral-progress={revisit.progress.toFixed(2)}
+                data-astral-special-star={astralSpecial.id}
+                data-astral-sign-stacks={astralSignsLit.length}
+                onClick={tapAstralTapper}
+                className="absolute inset-0 z-10 bg-transparent outline-none [-webkit-tap-highlight-color:transparent] [@media(hover:hover)]:focus-visible:ring-1 [@media(hover:hover)]:focus-visible:ring-inset [@media(hover:hover)]:focus-visible:ring-pink-300/40"
               />
               <p role="status" className="pointer-events-none absolute inset-x-0 bottom-[10%] z-10 text-center text-xs font-semibold tracking-[0.3em] text-pink-100/70">
-                {FORK_INFO[revisit.branch].title} · revisit {revisit.taps}/{ASTRAL_BRANCH_TAPS}
+                {FORK_INFO[revisit.branch].title} · revisit {revisit.progress.toFixed(1)}/{ASTRAL_BRANCH_TAPS} · signs +{astralSignsLit.length}%
               </p>
             </>
           ) : navStep === ASTRAL_FORK_STEP ? (
             <>
               {(["rose", "pearl"] as AstralFork[]).map((choice) => (
-                <button key={choice} type="button"
+                <button key={choice} type="button" data-tap-combo="exclude"
                   aria-label={choice === "rose"
                     ? "Choose the rose route — petals, remembering (tap 85 of 160)"
                     : "Choose the pearl route — quiet, held gently (tap 85 of 160)"}
@@ -2448,29 +4016,25 @@ export function Intro({
             </>
           ) : !navDone ? (
             <>
-              {astralDecoys.map((pos, i) => (
-                <button key={`decoy-${i}`} type="button"
-                  aria-label={`Dim astral star ${i + 1}`}
-                  onClick={() => tapDecoy(i)}
-                  className="absolute z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pink-300/60"
-                  style={{ left: `${pos.x * 100}%`, top: `${pos.y * 100}%` }}
-                />
-              ))}
-              <button type="button" aria-label={astralTargetLabel}
+              <button type="button" aria-label={`${astralTargetLabel}. Tap near the ${astralSpecial.title}; closer taps earn more. ${astralSignsLit.length} star signs lit, plus ${astralSignsLit.length} percent.`}
+                data-tap-combo="exclude"
                 data-astral-step={navStep} data-astral-segment={astralSeg.id}
-                onClick={tapAstralTarget}
-                className="absolute z-20 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pink-200"
-                style={{ left: `${astralTarget.x * 100}%`, top: `${astralTarget.y * 100}%` }}
+                data-astral-progress={navProgress.toFixed(2)}
+                data-astral-special-star={astralSpecial.id}
+                data-astral-sign-stacks={astralSignsLit.length}
+                onClick={tapAstralTapper}
+                className="absolute inset-0 z-10 bg-transparent outline-none [-webkit-tap-highlight-color:transparent] [@media(hover:hover)]:focus-visible:ring-1 [@media(hover:hover)]:focus-visible:ring-inset [@media(hover:hover)]:focus-visible:ring-pink-300/40"
               />
               <p role="status" className="pointer-events-none absolute inset-x-0 bottom-[10%] z-10 text-center text-xs font-semibold tracking-[0.3em] text-pink-100/70">
-                {navAttempts >= 4
-                  ? `follow the heartbeat · ${navStep}/${ASTRAL_TOTAL_TAPS}`
-                  : `${astralSeg.label.toLowerCase()} · ${navStep}/${ASTRAL_TOTAL_TAPS}`}
+                {astralSeg.label.toLowerCase()} · {astralSpecial.title} · {navProgress.toFixed(1)}/{ASTRAL_TOTAL_TAPS}
+                {astralSignsLit.length > 0 && (
+                  <> · <span aria-hidden="true">{astralSignsLit.map((sign) => sign.glyph).join(" ")}</span> +{astralSignsLit.length}%</>
+                )}
               </p>
             </>
           ) : (
             <button
-              type="button"
+              type="button" data-tap-combo="exclude"
               aria-label="Tap the little house to go inside"
               data-astral-step={navStep}
               onClick={tapAstral}
@@ -2513,7 +4077,7 @@ export function Intro({
               onPointerUp={clearLongPress}
               onPointerCancel={clearLongPress}
               onClick={() => selectTool(tool.id)}
-              className="absolute right-0 z-10 w-[27%] max-w-72 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pink-300/70"
+              className="absolute right-0 z-10 w-[27%] max-w-72 outline-none [@media(hover:hover)]:focus-visible:ring-2 [@media(hover:hover)]:focus-visible:ring-inset [@media(hover:hover)]:focus-visible:ring-pink-300/70"
               style={{ top: `calc(15% + ${i * 14}%)`, height: "14%" }}
             />
           ))}
@@ -2535,7 +4099,7 @@ export function Intro({
         aria-label={soundOn ? "Mute the heartbeat" : "Unmute the heartbeat"}
         aria-pressed={soundOn}
         onClick={() => { ensureAudio(); onToggleSound(); }}
-        className="absolute right-3 top-safe z-30 mt-2 flex h-11 w-11 items-center justify-center rounded-full text-lg text-pink-200/70 transition active:scale-90"
+        className="absolute right-3 top-safe z-30 mt-2 flex h-14 w-14 items-center justify-center rounded-full border border-pink-300/30 bg-black/50 text-2xl text-pink-100 shadow-[0_0_16px_rgba(255,46,136,0.25)] backdrop-blur transition active:scale-90 focus-visible:ring-2 focus-visible:ring-pink-300/80"
       >
         <span aria-hidden="true">{soundOn ? "♪" : "∅"}</span>
       </button>
@@ -2555,7 +4119,7 @@ export function Intro({
       </button>
       )}
 
-      {(phase === "approach" || phase === "ily") && narrationCues.length > 0 && (
+      {narrationCues.length > 0 && phase !== "really" && (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-16"
@@ -2566,10 +4130,12 @@ export function Intro({
               <p
                 key={cue.key}
                 data-opening-narration={cue.out ? "out" : "in"}
-                className={`ily-narration ${cue.out ? "ily-narration-out" : ""} absolute inset-0 flex items-center justify-center text-center font-medium tracking-[0.06em] text-pink-50/90`}
+                data-story-cue={cue.cueId ?? ""}
+                className={`ily-narration ${cue.out ? "ily-narration-out" : ""} absolute inset-0 flex items-center justify-center text-center font-medium tracking-[0.06em] ${phase === "white" ? "text-[#3b1454]" : "text-pink-50/90"}`}
                 style={{
                   fontSize: "clamp(17px, 2.2vw, 24px)",
-                  textShadow: "0 0 18px rgba(255,46,136,0.45), 0 1px 12px rgba(0,0,0,0.9)",
+                  textShadow: phase === "white" ? "none"
+                    : "0 0 18px rgba(255,46,136,0.45), 0 1px 12px rgba(0,0,0,0.9)",
                 }}
               >
                 {cue.text}
@@ -2638,217 +4204,501 @@ export function Intro({
 type Sparkle = {
   x: number; y: number; vx: number; vy: number;
   age: number; life: number; hue: number; size: number;
-  phase: number; glintAt: number; wander?: number;
-  align: number; rise: number;
-  rotation: number; spinDir: number;
+  phase: number; wander?: number;
+  align: number; rise: number; driftX: number;
+  shape: ShimmerShape;
+  rotX: number; rotY: number; rotZ: number;
+  spinX: number; spinY: number; spinZ: number;
+  flutterAmp: number; flutterFreq: number;
   alphaScale: number;
 };
 
 type Ripple = {
   x: number; y: number; cx: number; cy: number;
-  at: number; duration: number;
+  at: number; lastTapAt: number; releasedAt: number | null;
+  holdWindowMs: number; frozenCount: number;
+  charge: number; taps: number; speedPxPerSec: number;
   startRadius: number; maxRadius: number; alpha: number;
-  hue: number; index: number;
+  hue: number;
+  paths: RippleRayPath[];
+  /** One-shot sound flags: release whoosh / target collide. */
+  soundedRelease?: boolean;
+  soundedCollide?: boolean;
 };
 
 /**
- * Tap ripples originate at the tap location and expand to at most
- * ¼ phone height — a tap farther than that from the target never
- * reaches it. Where the wavefront crosses an invisible award
- * ring, solid ring shimmers and dims the ripple segment; holes
- * (every 5% of circumference, middle 40% of each segment open)
- * let it pass with a rainbow glint. A centre tap's concentric
- * wavefront reveals each ring as solid arcs separated by holes.
+ * Tap ripples originate at the tap location and travel at most
+ * ¼ phone height of path — a tap farther than that from the
+ * target never reaches it. The wavefront is one solid line that
+ * actually bounces off the invisible award rings: solid ring
+ * reflects it back, only the gaps let it through (every
+ * 2.5% gap every 7.5% of circumference (13 gaps tiled),
+ * adjacent rings offset by half a cycle). The rings are never made visible — no shimmer, no
+ * glint, no arc drawn on them; the fold in the ripple is the
+ * only evidence they are there. The line breaks only where
+ * neighbouring rays have genuinely separated (one through a
+ * hole, one reflected) rather than stretching a spoke across
+ * the discontinuity.
+ *
+ * Faster again (100px/s), faint and thin, crowd-coloured:
+ * the style is recomputed every frame from how many ripples
+ * are on screen, so a lone ripple is virtually transparent
+ * greyscale and every ripple gains colour and opacity as
+ * more join it (full at RIPPLE_CROWD_FULL_COUNT), draining
+ * back toward grey as they expire.
+ *
+ * Streak merge: taps within the hold window of the previous
+ * tap combine into the same ripple, which stays at minimum
+ * radius while the streak is alive and charges with every
+ * merged tap — thicker, more coloured, brighter, and only
+ * slightly faster when it releases (rippleStreakStyle, speed
+ * ×1.5 at most). The ripple is NOT visually linked to the
+ * border combo bar: no tether, and it keeps its own colour.
+ * The bar's height sets the hold window instead (a higher
+ * bar lets it build more), and the time before release is a
+ * bright shimmer dropping down the bar from its highest
+ * filled point to the bottom centre twice per hold, an
+ * iridescent sheen running through it (TapCombo
+ * beginRippleHold).
+ *
+ * Frozen satellites: from 20 taps merged into the streak the
+ * ripple spawns a second ripple frozen around itself,
+ * collecting another every further 20 up to 5 — a fresh
+ * ripple always starts with none. They sit at fixed path offsets
+ * (RIPPLE_FROZEN_OFFSET_PX apart) around the main ripple
+ * while it builds and travel locked at those offsets when it
+ * releases, fainter and thinner further out, bouncing off
+ * the invisible rings along the same traced paths.
  */
 function drawRipples(
-  ctx: CanvasRenderingContext2D, ripples: Ripple[], now: number, viewportWidth: number,
+  ctx: CanvasRenderingContext2D, ripples: Ripple[], now: number,
+  W: number, H: number, reduced: boolean,
+  onSound?: (kind: "release" | "collide", charge01: number) => void,
 ) {
-  const ringRadii = APPROACH_TARGET_RINGS.map(
-    (ring) => approachTargetDiameterPx(ring.diameterPercent, viewportWidth) / 2,
-  );
+  void W; void H; void reduced;
+  // Release streaks whose hold window has lapsed (the bar
+  // shimmer has reached the bottom centre), prune ripples
+  // that have travelled their full path, then count what is
+  // actually on screen for the crowd style — frozen
+  // satellites are ripples on screen too, so they count.
+  let liveCount = 0;
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const ripple = ripples[i]!;
+    const windowSec = ripple.holdWindowMs / 1000;
+    if (ripple.releasedAt === null && now - ripple.lastTapAt > windowSec) {
+      ripple.releasedAt = ripple.lastTapAt + windowSec;
+      if (!ripple.soundedRelease) {
+        ripple.soundedRelease = true;
+        onSound?.("release", clamp01(ripple.charge / 18));
+      }
+    }
+    const travel = rippleTravelPx(ripple, now);
+    // Colliding with the target: the released wavefront
+    // reaching the target centre it was aimed around. A
+    // ripple born on the centre never travels to it, and one
+    // whose path ends short never arrives — neither sounds.
+    if (ripple.releasedAt !== null && !ripple.soundedCollide) {
+      const distToCentre = Math.hypot(ripple.x - ripple.cx, ripple.y - ripple.cy);
+      if (distToCentre > ripple.startRadius + 4 && travel >= distToCentre) {
+        ripple.soundedCollide = true;
+        onSound?.("collide", clamp01(ripple.charge / 18));
+      }
+    }
+    if (ripple.releasedAt !== null && travel >= ripple.maxRadius) {
+      ripples.splice(i, 1);
+    } else {
+      liveCount += 1 + ripple.frozenCount;
+    }
+  }
+  const crowdStyle = rippleCrowdStyle(liveCount);
+  // Frame-rate guard: full ray resolution while the crowd is
+  // small, strided sampling when the screen fills with
+  // creeping ripples (rippleRayStride). Points land in a
+  // reusable buffer — no per-frame allocation — and the glow
+  // is a wide faint under-stroke of the same Path2D instead
+  // of shadowBlur, which is the single most expensive canvas
+  // operation on moto-class GPUs.
+  const stride = rippleRayStride(liveCount);
+  const gapBreakPx = 10 * stride;
   for (let i = ripples.length - 1; i >= 0; i--) {
     const ripple = ripples[i]!;
     const age = now - ripple.at;
     if (age < 0) continue;
-    if (age >= ripple.duration) {
-      ripples.splice(i, 1);
-      continue;
-    }
-    const u = age / ripple.duration;
-    // Constant-speed wavefront out to the localised max reach.
-    const radius = lerp(ripple.startRadius, ripple.maxRadius, u);
-    const fadeIn = Math.min(1, u / 0.08);
-    const alpha = ripple.alpha * fadeIn * Math.pow(1 - u, 1.35);
-    if (alpha <= 0.004) continue;
-    const distToCentre = Math.hypot(ripple.cx - ripple.x, ripple.cy - ripple.y);
+    const travel = rippleTravelPx(ripple, now);
+    const span = Math.max(1, ripple.maxRadius - ripple.startRadius);
+    const streak = rippleStreakStyle(ripple.charge);
+    // Fade in over ~0.4s of wall time, a fifth of the
+    // 100px/s ripple's ~2.1s life.
+    // Held at minimum radius u stays 0, so a charging ripple
+    // does not fade while the streak is alive.
+    const fadeIn = Math.min(1, age / 0.4);
+    // Charge lifts the alpha scale off the lone-ripple floor
+    // and multiplies brightness, so a streak reads even alone.
+    const alphaScale = Math.max(
+      crowdStyle.alphaScale, 0.1 + 0.9 * streak.level,
+    );
+    const saturation = Math.round(Math.max(
+      crowdStyle.saturationPercent, streak.saturationFloorPercent,
+    ));
+    const lightness = Math.round(Math.min(
+      88, crowdStyle.lightnessPercent + streak.lightnessBoostPercent,
+    ));
     ctx.save();
     ctx.lineCap = "round";
-    // Segmented wavefront: segments crossing solid ring dim,
-    // segments passing through a hole glint brighter.
-    const segments = 72;
-    for (let seg = 0; seg < segments; seg++) {
-      const a0 = (seg / segments) * Math.PI * 2;
-      const a1 = ((seg + 1) / segments) * Math.PI * 2;
-      const mid = (a0 + a1) / 2;
-      const px = ripple.x + Math.cos(mid) * radius;
-      const py = ripple.y + Math.sin(mid) * radius;
-      let segAlpha = alpha;
-      let segHue = ripple.hue;
-      for (let ring = 0; ring < ringRadii.length; ring++) {
-        const ringR = ringRadii[ring]!;
-        const dCentre = Math.hypot(px - ripple.cx, py - ripple.cy);
-        if (Math.abs(dCentre - ringR) < 5) {
-          const angleAtCentre = Math.atan2(py - ripple.cy, px - ripple.cx);
-          if (ringHoleAt(angleAtCentre, ring)) {
-            segAlpha = Math.min(0.95, alpha * 2.1);
-            segHue = ((angleAtCentre + Math.PI) / (Math.PI * 2)) * 300;
-          } else {
-            segAlpha = alpha * 0.22;
-          }
-        }
-      }
-      if (segAlpha <= 0.004) continue;
-      ctx.strokeStyle = `hsla(${segHue}, 95%, 74%, ${segAlpha})`;
-      ctx.lineWidth = 2.2 * (1 - u) + 0.7;
-      ctx.shadowColor = `hsla(${segHue}, 95%, 65%, ${segAlpha * 0.9})`;
-      ctx.shadowBlur = 10 * (1 - u);
-      ctx.beginPath();
-      ctx.arc(ripple.x, ripple.y, radius, a0, a1 + 0.01);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
-    // Ring interaction glints at the wavefront/ring intersections.
-    ringRadii.forEach((ringR, ring) => {
-      if (distToCentre < 2) {
-        // Concentric: the whole ring is crossed at once — solid
-        // arcs shimmer, holes stay dark.
-        if (Math.abs(radius - ringR) > 7) return;
-        const proximity = 1 - Math.abs(radius - ringR) / 7;
-        for (let seg = 0; seg < 72; seg++) {
-          const mid = ((seg + 0.5) / 72) * Math.PI * 2;
-          if (ringHoleAt(mid, ring)) continue;
-          ctx.strokeStyle = `hsla(${ripple.hue}, 95%, 80%, ${alpha * 1.5 * proximity})`;
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(ripple.cx, ripple.cy, ringR, (seg / 72) * Math.PI * 2, ((seg + 1) / 72) * Math.PI * 2 + 0.01);
-          ctx.stroke();
-        }
-        return;
-      }
-      if (radius < Math.abs(distToCentre - ringR) || radius > distToCentre + ringR) return;
-      const a = (radius * radius - ringR * ringR + distToCentre * distToCentre) /
-        (2 * distToCentre);
-      const hSq = radius * radius - a * a;
-      if (hSq < 0) return;
-      const h = Math.sqrt(hSq);
-      const ux = (ripple.cx - ripple.x) / distToCentre;
-      const uy = (ripple.cy - ripple.y) / distToCentre;
-      const baseX = ripple.x + a * ux;
-      const baseY = ripple.y + a * uy;
-      for (const sign of [1, -1] as const) {
-        const ix = baseX - sign * h * uy;
-        const iy = baseY + sign * h * ux;
-        const angleAtCentre = Math.atan2(iy - ripple.cy, ix - ripple.cx);
-        if (ringHoleAt(angleAtCentre, ring)) {
-          // Passes through the hole: rainbow glint dot.
-          const hue = ((angleAtCentre + Math.PI) / (Math.PI * 2)) * 300;
-          ctx.fillStyle = `hsla(${hue}, 95%, 78%, ${Math.min(0.95, alpha * 2.4)})`;
-          ctx.shadowColor = `hsla(${hue}, 95%, 70%, ${alpha * 1.6})`;
-          ctx.shadowBlur = 9;
-          ctx.beginPath();
-          ctx.arc(ix, iy, 2.4, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.shadowBlur = 0;
+    ctx.lineJoin = "round";
+    ctx.setLineDash([]);
+    // Outermost frozen satellite first, main ripple last (on
+    // top). Satellites are frozen at fixed path offsets around
+    // the main ripple: while held they ring it at minimum
+    // radius + offset; on release they travel locked ahead of
+    // it, fading by their own progress along the path.
+    for (let k = ripple.frozenCount; k >= 0; k--) {
+      const satTravel = Math.min(
+        ripple.maxRadius, travel + k * RIPPLE_FROZEN_OFFSET_PX,
+      );
+      const u = Math.min(1, Math.max(0, (satTravel - ripple.startRadius) / span));
+      const alpha = Math.min(0.95,
+        ripple.alpha * alphaScale * streak.alphaMultiplier *
+        fadeIn * Math.pow(1 - u, 1.35) *
+        (k === 0 ? 1 : Math.max(0.22, 0.62 - k * 0.09)));
+      if (alpha <= 0.004) continue;
+      const pointCount = sampleRippleWavefrontInto(
+        ripple.paths, satTravel, ripplePointBuffer, stride,
+      );
+      if (pointCount < 2) continue;
+      // Solid line: never dashed or dimmed into segments. The
+      // only breaks are real wavefront discontinuities at holes.
+      const path = new Path2D();
+      for (let j = 0; j < pointCount; j++) {
+        const x = ripplePointBuffer[j * 2]!;
+        const y = ripplePointBuffer[j * 2 + 1]!;
+        const prevIndex = (j + pointCount - 1) % pointCount;
+        const gap = Math.hypot(
+          x - ripplePointBuffer[prevIndex * 2]!,
+          y - ripplePointBuffer[prevIndex * 2 + 1]!,
+        );
+        if (j === 0 || gap > gapBreakPx) {
+          path.moveTo(x, y);
         } else {
-          // Blocked by solid ring: the ring segment shimmers.
-          ctx.strokeStyle = `hsla(${ripple.hue}, 95%, 82%, ${Math.min(0.9, alpha * 1.8)})`;
-          ctx.lineWidth = 1.8;
-          ctx.shadowColor = `hsla(${ripple.hue}, 95%, 68%, ${alpha})`;
-          ctx.shadowBlur = 8;
-          ctx.beginPath();
-          ctx.arc(ripple.cx, ripple.cy, ringR, angleAtCentre - 0.09, angleAtCentre + 0.09);
-          ctx.stroke();
-          ctx.shadowBlur = 0;
+          path.lineTo(x, y);
         }
       }
-    });
+      // Close the loop if the seam is continuous.
+      const firstX = ripplePointBuffer[0]!;
+      const firstY = ripplePointBuffer[1]!;
+      const lastX = ripplePointBuffer[(pointCount - 1) * 2]!;
+      const lastY = ripplePointBuffer[(pointCount - 1) * 2 + 1]!;
+      if (Math.hypot(firstX - lastX, firstY - lastY) <= gapBreakPx) {
+        path.lineTo(firstX, firstY);
+      }
+      const lineWidth =
+        lerp(RIPPLE_LINE_WIDTH_START_PX, RIPPLE_LINE_WIDTH_END_PX, u) *
+        streak.thicknessMultiplier * (k === 0 ? 1 : Math.max(0.45, 0.85 - k * 0.1));
+      // Glow under-stroke (was shadowBlur): same halo, a
+      // fraction of the cost, stroked from the same path.
+      const glow = (5 * (1 - u) * (0.3 + 0.7 * crowdStyle.crowd) +
+        14 * streak.level) * (k === 0 ? 1 : 0.55);
+      if (glow > 1.5) {
+        ctx.strokeStyle =
+          `hsla(${ripple.hue}, ${saturation}%, ${lightness - 9}%, ${alpha * 0.26})`;
+        ctx.lineWidth = lineWidth + glow * 1.5;
+        ctx.stroke(path);
+      }
+      ctx.strokeStyle =
+        `hsla(${ripple.hue}, ${saturation}%, ${lightness}%, ${alpha})`;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke(path);
+    }
     ctx.restore();
   }
 }
 
-function drawSparkles(
-  ctx: CanvasRenderingContext2D, particles: Sparkle[], dt: number, t: number,
-  opts: { brightness?: number; sizeScale?: number; spinRadPerSec?: number } = {},
-) {
-  const brightness = opts.brightness ?? 1;
-  const sizeScale = opts.sizeScale ?? 1;
-  const spin = opts.spinRadPerSec ?? 0.6;
-  for (let i = particles.length - 1; i >= 0; i--) {
-    const particle = particles[i]!;
-    particle.age += dt;
-    if (particle.age >= particle.life) {
-      particles.splice(i, 1);
-      continue;
-    }
-    // Trend to floating directly upwards: horizontal velocity
-    // decays and vertical velocity eases to the rise speed, at
-    // the particle's align rate (fast passive, slow tap ejection,
-    // so the wide tap fan spreads further before turning up).
-    const wander = particle.wander ?? 1;
-    particle.vx += Math.sin(t * 2.7 + particle.phase) * 10 * wander * dt;
-    particle.vy += Math.cos(t * 2.2 + particle.phase * 1.7) * 6 * wander * dt;
-    const alignFactor = 1 - Math.exp(-particle.align * dt);
-    particle.vx *= Math.exp(-particle.align * dt);
-    particle.vy += (-particle.rise - particle.vy) * alignFactor;
-    particle.x += particle.vx * dt;
-    particle.y += particle.vy * dt;
-    particle.rotation += spin * particle.spinDir * dt;
-    const lifeT = particle.age / particle.life;
-    const fade = Math.sin(Math.min(1, lifeT) * Math.PI);
-    const glint = Math.max(0, 1 - Math.abs(lifeT - particle.glintAt) / 0.055);
-    const alpha = Math.min(
-      0.95,
-      ((0.16 + 0.4 * fade) + glint * glint * 0.5) * brightness * particle.alphaScale,
-    );
-    const size = particle.size * sizeScale * (1 + glint * 0.55);
-    ctx.fillStyle = `hsla(${particle.hue}, 92%, ${62 + glint * 24}%, ${alpha})`;
-    ctx.shadowColor = `hsla(${particle.hue}, 95%, 70%, ${glint * 0.8})`;
-    ctx.shadowBlur = glint * 3;
-    ctx.beginPath();
-    ctx.arc(particle.x, particle.y, size, 0, Math.PI * 2);
-    ctx.fill();
-    // Rotating four-point star; sustain tiers raise its spin (and
-    // grown sparkles show the star even between glints).
-    const starStrength = Math.max(glint, sizeScale > 1.35 ? 0.42 * fade : 0);
-    if (starStrength > 0.3) {
-      const arm = size * 2.3;
-      const cos = Math.cos(particle.rotation);
-      const sin = Math.sin(particle.rotation);
-      ctx.strokeStyle = `hsla(${particle.hue}, 95%, 84%, ${Math.min(0.95, (starStrength - 0.3) * 1.3 * brightness * particle.alphaScale)})`;
-      ctx.lineWidth = Math.max(0.7, size * 0.32);
-      ctx.beginPath();
-      ctx.moveTo(particle.x - cos * arm, particle.y - sin * arm);
-      ctx.lineTo(particle.x + cos * arm, particle.y + sin * arm);
-      ctx.moveTo(particle.x + sin * arm, particle.y - cos * arm);
-      ctx.lineTo(particle.x - sin * arm, particle.y + cos * arm);
-      ctx.stroke();
-    }
-    ctx.shadowBlur = 0;
-  }
+/** Reusable wavefront point buffer: [x, y] per ray, no alloc. */
+const ripplePointBuffer = new Float32Array(RIPPLE_RAY_COUNT * 2);
+
+/** Path travelled: minimum radius while the streak is held,
+ *  then expanding from there at the charged speed. */
+function rippleTravelPx(ripple: Ripple, now: number): number {
+  if (ripple.releasedAt === null) return ripple.startRadius;
+  return Math.min(
+    ripple.maxRadius,
+    ripple.startRadius +
+      ripple.speedPxPerSec * Math.max(0, now - ripple.releasedAt),
+  );
 }
 
 /**
- * Room perspective: bigger and more distant, with deliberately
- * lowered orthogonality. The back wall is smaller than the old
- * 30%/30% rectangle (24% width / 23.5% height half-extents, so it
- * sits farther away) while the near opening overflows the frame
- * asymmetrically and intermediate depth frames stretch the walls,
- * so the volume reads larger. Neither quad is a rectangle: corner
- * factors skew top/bottom/left/right extents differently (no
- * right angles, opposite sides unequal — a mild forced-perspective
- * / Ames flavour ahead of the Kafka house). Skew fades out as the
- * camera tilts top-down for ILY, where the podium circle is exact.
- * The heart/target centre is untouched by all of this.
+ * Shimmers: crumpled faceted leaves / scrunched paper scraps,
+ * rainbow-coloured across their faces, tumbling in 3D. Each
+ * face is shaded by its rotated normal
+ * (shimmerLightFromRotatedNormal): faces brighten as they
+ * turn toward the light, flash with a specular sparkle as
+ * they catch it, and darken as they turn away; the back side
+ * of a face shows in a shifted hue, like the underside of a
+ * leaf. Small and faint. They ride a shared current
+ * (shimmerFlowInto — coherent sway/bob, sideways current and
+ * gentle updraft, so neighbours stream together and the
+ * field bends as a whole) while trending to floating
+ * directly upwards and drifting sideways, spreading out
+ * until they basically cover the full width by the very top
+ * of the screen, which they reach still visible before
+ * fading across the top edge. Tap bursts stream out over
+ * ~0.05s as a ribbon. Translational speed is 4× the original
+ * (SHIMMER_SPEED_MULTIPLIER): same paths, quarter the time. Sustain tiers scale size, brightness
+ * and tumble speed (spinRadPerSec relative to its 0.6 base).
+ * Allocation-free: one rotation matrix per shimmer, scratch
+ * buffers, no shadowBlur — hundreds on screen at display
+ * rate.
+ */
+function drawSparkles(
+  ctx: CanvasRenderingContext2D, particles: Sparkle[], dt: number, t: number,
+  opts: {
+    brightness?: number; sizeScale?: number; spinRadPerSec?: number;
+    viewportHeight?: number; viewportWidth?: number;
+  } = {},
+) {
+  const brightness = opts.brightness ?? 1;
+  const sizeScale = opts.sizeScale ?? 1;
+  const tumbleScale = (opts.spinRadPerSec ?? 0.6) / 0.6;
+  const viewW = opts.viewportWidth ?? Infinity;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const particle = particles[i]!;
+    particle.age += dt;
+    // Streamed tap ejection: held at negative age until its
+    // turn in the ribbon, then it joins the flow.
+    if (particle.age < 0) continue;
+    if (particle.age >= particle.life || particle.y < -26) {
+      particles.splice(i, 1);
+      continue;
+    }
+    // The shared current (shimmerFlowInto): neighbours ride
+    // the same field, so the whole shimmer field streams and
+    // bends together instead of each scrap fluttering alone.
+    const wander = particle.wander ?? 1;
+    shimmerFlowInto(
+      particle.x, particle.y, t, wander, particle.phase, flowScratch,
+    );
+    // Trend to floating directly upwards on the current:
+    // vertical velocity eases to the rise speed plus the
+    // flow's gentle updraft, horizontal velocity eases to
+    // the sideways drift (sized to land it on its full-width
+    // target at the very top) plus the oscillating current,
+    // at the particle's align rate (fast passive, slow tap
+    // ejection, so the wide tap fan spreads further first).
+    const alignFactor = 1 - Math.exp(-particle.align * dt);
+    particle.vx += (particle.driftX + flowScratch[2]! - particle.vx) * alignFactor;
+    particle.vy += (-particle.rise + flowScratch[3]! - particle.vy) * alignFactor;
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+    // 3D tumble: independent per-axis angular velocities,
+    // eased by the current's gust so scraps turn faster as a
+    // band of flow catches them.
+    const gustScale = tumbleScale * (0.82 + 0.4 * (0.5 + 0.5 * flowScratch[4]!));
+    particle.rotX += particle.spinX * gustScale * dt;
+    particle.rotY += particle.spinY * gustScale * dt;
+    particle.rotZ += particle.spinZ * gustScale * dt;
+    // Envelope: quick fade-in, held for the whole climb, and
+    // only fading right at the end of life / as it crosses the
+    // very top edge (full strength until y=10, gone by y=-8),
+    // so shimmers visibly reach the top instead of dissolving
+    // below it.
+    // Envelope quartered with the 4× speed, or fade-in/out
+    // would eat most of the shorter climb.
+    const fadeIn = Math.min(1, particle.age / 0.11);
+    const fadeOut = Math.min(1, Math.max(0, particle.life - particle.age) / 0.13);
+    const topFade = Math.min(1, Math.max(0, (particle.y + 8) / 18));
+    const envelope = fadeIn * fadeOut * topFade;
+    if (envelope <= 0.01) continue;
+    // Draw position rides the flow offset; physics position
+    // (and its spread landing) is untouched by the sway.
+    const drawX = particle.x + flowScratch[0]!;
+    const drawY = particle.y + flowScratch[1]!;
+    if (drawX < -32 || drawX > viewW + 32 || drawY < -32) continue;
+    const size = particle.size * sizeScale;
+    // One rotation matrix per shimmer (6 trig calls), applied
+    // to every facet point and normal into scratch buffers —
+    // no per-point trig, no allocation, painter-sorted
+    // far-to-near by an insertion sort over ≤9 facets.
+    shimmerRotationMatrix(particle.rotX, particle.rotY, particle.rotZ, matrixScratch);
+    const m0 = matrixScratch[0]!, m1 = matrixScratch[1]!, m2 = matrixScratch[2]!;
+    const m3 = matrixScratch[3]!, m4 = matrixScratch[4]!, m5 = matrixScratch[5]!;
+    const m6 = matrixScratch[6]!, m7 = matrixScratch[7]!, m8 = matrixScratch[8]!;
+    const facets = particle.shape.facets;
+    const facetCount = facets.length;
+    for (let f = 0; f < facetCount; f++) {
+      const facet = facets[f]!;
+      let depthSum = 0;
+      for (let p = 0; p < 3; p++) {
+        const point = facet.points[p]!;
+        const px = point[0], py = point[1], pz = point[2];
+        const base = (f * 3 + p) * 3;
+        facetPointScratch[base] = m0 * px + m1 * py + m2 * pz;
+        facetPointScratch[base + 1] = m3 * px + m4 * py + m5 * pz;
+        const rz = m6 * px + m7 * py + m8 * pz;
+        facetPointScratch[base + 2] = rz;
+        depthSum += rz;
+      }
+      facetDepthScratch[f] = depthSum / 3;
+      facetOrderScratch[f] = f;
+    }
+    for (let a = 1; a < facetCount; a++) {
+      const order = facetOrderScratch[a]!;
+      const depth = facetDepthScratch[order]!;
+      let b = a - 1;
+      while (b >= 0 && facetDepthScratch[facetOrderScratch[b]!]! > depth) {
+        facetOrderScratch[b + 1] = facetOrderScratch[b]!;
+        b -= 1;
+      }
+      facetOrderScratch[b + 1] = order;
+    }
+    let bestSpecular = 0;
+    let bestX = drawX;
+    let bestY = drawY;
+    let bestHue = particle.hue;
+    // Crease strokes only where the scrap is big enough for
+    // them to read; at base size they are sub-pixel cost.
+    const drawCreases = size >= 2.2;
+    for (let o = 0; o < facetCount; o++) {
+      const f = facetOrderScratch[o]!;
+      const facet = facets[f]!;
+      const normal = facet.normal;
+      shimmerLightFromRotatedNormal(
+        m0 * normal[0] + m1 * normal[1] + m2 * normal[2],
+        m3 * normal[0] + m4 * normal[1] + m5 * normal[2],
+        m6 * normal[0] + m7 * normal[1] + m8 * normal[2],
+        lightScratch,
+      );
+      const diffuse = lightScratch[0]!;
+      const specular = lightScratch[1]!;
+      const hue = Math.round(
+        particle.hue + facet.hueOffset + (lightScratch[2]! > 0 ? 36 : 0),
+      );
+      const lightness = Math.round(Math.min(
+        88, 14 + diffuse * 40 + specular * 28,
+      ));
+      const alpha = Math.min(
+        0.8,
+        envelope * particle.alphaScale * brightness *
+          (0.3 + 0.7 * diffuse + specular * 0.5),
+      );
+      if (alpha <= 0.01) continue;
+      const b0 = f * 9;
+      const x0 = drawX + facetPointScratch[b0]! * size;
+      const y0 = drawY + facetPointScratch[b0 + 1]! * size;
+      const x1 = drawX + facetPointScratch[b0 + 3]! * size;
+      const y1 = drawY + facetPointScratch[b0 + 4]! * size;
+      const x2 = drawX + facetPointScratch[b0 + 6]! * size;
+      const y2 = drawY + facetPointScratch[b0 + 7]! * size;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.closePath();
+      ctx.fillStyle =
+        `hsla(${hue}, ${Math.round(88 - specular * 34)}%, ${lightness}%, ${alpha})`;
+      ctx.fill();
+      // Crease line where a lit face meets its neighbours.
+      if (drawCreases && diffuse > 0.25) {
+        ctx.strokeStyle = `hsla(${hue}, 90%, 86%, ${alpha * 0.32})`;
+        ctx.lineWidth = 0.6;
+        ctx.stroke();
+      }
+      if (specular > bestSpecular) {
+        bestSpecular = specular;
+        bestX = (x0 + x1 + x2) / 3;
+        bestY = (y0 + y1 + y2) / 3;
+        bestHue = hue;
+      }
+    }
+    // Jointed line (Dayne: rainbow particles as lines with
+    // joints, not dots): the scrap's bent skeleton drawn over
+    // its facets as rainbow segments with a bright node at
+    // each interior joint, tumbling in the same 3D rotation
+    // and scaled up so it reads as an articulated line at
+    // base size instead of a speck.
+    const joints = particle.shape.joints;
+    if (joints.length > 1) {
+      const lineScale = size * SHIMMER_JOINT_LINE_SCALE;
+      const lineAlpha = Math.min(
+        0.85, envelope * particle.alphaScale * brightness * 1.15);
+      if (lineAlpha > 0.01) {
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(1, size * 0.62);
+        let prevX = 0;
+        let prevY = 0;
+        for (let j = 0; j < joints.length; j++) {
+          const point = joints[j]!;
+          const jx = drawX +
+            (m0 * point[0] + m1 * point[1] + m2 * point[2]) * lineScale;
+          const jy = drawY +
+            (m3 * point[0] + m4 * point[1] + m5 * point[2]) * lineScale;
+          if (j > 0) {
+            const segU = (j - 1) / (joints.length - 2);
+            const segHue = Math.round(
+              particle.hue + (segU - 0.5) * particle.shape.hueSpread);
+            ctx.strokeStyle =
+              `hsla(${segHue}, 92%, 72%, ${lineAlpha})`;
+            ctx.beginPath();
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(jx, jy);
+            ctx.stroke();
+          }
+          // Joint node: interior joints get a pale bead so the
+          // articulation reads; ends stay plain line caps.
+          if (j > 0 && j < joints.length - 1) {
+            ctx.fillStyle =
+              `hsla(${Math.round(particle.hue)}, 85%, 90%, ${lineAlpha})`;
+            ctx.beginPath();
+            ctx.arc(jx, jy, Math.max(0.9, size * 0.5), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          prevX = jx;
+          prevY = jy;
+        }
+      }
+    }
+    // The sparkle: a brief star flash on whichever face is
+    // catching the light hardest right now. As the scrap
+    // tumbles, different faces take turns flashing.
+    if (bestSpecular > 0.5) {
+      const strength = (bestSpecular - 0.5) * 2;
+      const arm = size * (0.9 + strength * 1.7);
+      const cos = Math.cos(particle.rotZ);
+      const sin = Math.sin(particle.rotZ);
+      ctx.strokeStyle =
+        `hsla(${bestHue}, 70%, 92%, ${Math.min(0.55, strength * envelope * brightness * 0.55)})`;
+      ctx.lineWidth = Math.max(0.7, size * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(bestX - cos * arm, bestY - sin * arm);
+      ctx.lineTo(bestX + cos * arm, bestY + sin * arm);
+      ctx.moveTo(bestX + sin * arm, bestY - cos * arm);
+      ctx.lineTo(bestX - sin * arm, bestY + cos * arm);
+      ctx.stroke();
+    }
+  }
+}
+
+/** Scratch buffers for the allocation-free shimmer renderer. */
+const flowScratch = new Float64Array(5);
+const matrixScratch = new Float64Array(9);
+const lightScratch = new Float64Array(3);
+/** 9 facets × 3 points × xyz, rotated shape-space. */
+const facetPointScratch = new Float64Array(9 * 3 * 3);
+const facetDepthScratch = new Float64Array(9);
+const facetOrderScratch = new Int32Array(9);
+
+/**
+ * Room perspective: a standard cube-shaped room, in the
+ * distance. The back wall is a true rectangle (horizontal top
+ * and bottom, vertical sides, right angles) smaller than the
+ * old 30%/30% framing (24% width / 23.5% height half-extents,
+ * so it sits farther away), the near opening is a symmetric
+ * rectangle overflowing the frame evenly on both sides, and
+ * intermediate depth frames are rectangles between them, so
+ * the walls converge as a plain cube room's would. No skew,
+ * no lowered orthogonality, no rotation of the room or the
+ * camera (Dayne). The heart/target centre is untouched.
  */
 export const ROOM_PERSPECTIVE = {
   backHalfWidthFraction: 0.24,
@@ -2859,36 +4709,27 @@ export const ROOM_PERSPECTIVE = {
 
 export type RoomQuad = [number, number][];
 
-const ROOM_BACK_SKEW: [number, number][] = [
-  [-1.08, -0.92], [0.88, -1.1], [1.02, 0.86], [-0.9, 1.08],
-];
-const ROOM_NEAR_SKEW: [number, number][] = [
-  [-0.24, -0.16], [1.18, -0.22], [1.26, 1.14], [-0.16, 1.22],
-];
-const ROOM_NEAR_ORTHOGONAL: [number, number][] = [
-  [-0.08, -0.04], [1.08, -0.04], [1.08, 1.04], [-0.08, 1.04],
-];
-
 export function roomBackCorners(args: {
   cx: number; cy: number; backHW: number; backHH: number; tilt: number;
 }): RoomQuad {
-  const skew = 1 - clamp01(args.tilt);
-  const orthogonal: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-  return ROOM_BACK_SKEW.map(([fx, fy], i) => {
-    const [ox, oy] = orthogonal[i]!;
-    return [
-      args.cx + lerp(ox, fx, skew) * args.backHW,
-      args.cy + lerp(oy, fy, skew) * args.backHH,
-    ] as [number, number];
-  });
+  const { cx, cy, backHW, backHH } = args;
+  return [
+    [cx - backHW, cy - backHH],
+    [cx + backHW, cy - backHH],
+    [cx + backHW, cy + backHH],
+    [cx - backHW, cy + backHH],
+  ];
 }
 
-export function roomNearCorners(W: number, H: number, tilt: number): RoomQuad {
-  const skew = 1 - clamp01(tilt);
-  return ROOM_NEAR_SKEW.map(([fx, fy], i) => {
-    const [ox, oy] = ROOM_NEAR_ORTHOGONAL[i]!;
-    return [lerp(ox, fx, skew) * W, lerp(oy, fy, skew) * H] as [number, number];
-  });
+export function roomNearCorners(W: number, H: number, _tilt: number): RoomQuad {
+  // Symmetric near opening of the cube room, overflowing the
+  // frame evenly left/right and top/bottom.
+  return [
+    [-0.08 * W, -0.04 * H],
+    [1.08 * W, -0.04 * H],
+    [1.08 * W, 1.04 * H],
+    [-0.08 * W, 1.04 * H],
+  ];
 }
 
 function interpolateQuad(a: RoomQuad, b: RoomQuad, u: number): RoomQuad {
@@ -2896,6 +4737,304 @@ function interpolateQuad(a: RoomQuad, b: RoomQuad, u: number): RoomQuad {
     const [bx, by] = b[i]!;
     return [lerp(x, bx, u), lerp(y, by, u)] as [number, number];
   });
+}
+
+
+/**
+ * The bouncy first dot, drawn over the staged room (whose centre
+ * heart is the second dot, a single pixel through the prelude).
+ * Minimalist (Dayne): one small flat disc — no gradient, gloss,
+ * glow halo, chevrons or heart pop — with a slight squash on
+ * bounces, a thin landing shadow, a hint ring only while
+ * hinting, and the rainbow ripple still pulsing out when tapped
+ * (smaller ones on floor bounces) so a good tap still reads.
+ */
+function drawBouncyDot(
+  ctx: CanvasRenderingContext2D, W: number, H: number,
+  now: number, t: number, pulse: number, reduced: boolean,
+  dot: BouncyDotState,
+  phase: ReturnType<typeof bouncyDotPhase>,
+  ripples: { x: number; y: number; at: number; strength: number }[],
+  stagedCentre: { x: number; y: number },
+  hoops: BallHoop[] = [],
+  ballFx: {
+    /** Glowing orbit dot around the ball (10% per counted tap). */
+    showOrbit: boolean;
+    /** 1 = present, 0 = disappeared (vanish fade). */
+    ballAlpha: number;
+    /** Vanish/return glow strength 0–1. */
+    ballGlow01: number;
+  } = { showOrbit: false, ballAlpha: 1, ballGlow01: 0 },
+) {
+  // 3D bounce: project the room-plane position about the
+  // centre vanishing point — nearer the viewer the ball
+  // pushes down/out and grows, farther it pulls up/in and
+  // shrinks; height perspective applies on top.
+  const proj = bouncyDotProject(dot, W, H);
+  const r = bouncyDotPerspectiveRadius(W, H, phase, dot.y, dot.z) *
+    (1 + pulse * 0.02);
+  const baseR = bouncyDotRadius(W, H, phase);
+  const alpha = 1 - smooth(0.75, 1, phase.merge);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Second dot's revealed pixel: a bright single point at the
+  // centre where the first dot was, with a faint halo so it
+  // reads before the staged heart grows over it.
+  if (phase.secondDotRevealed && phase.merge < 0.5) {
+    const halo = ctx.createRadialGradient(
+      stagedCentre.x, stagedCentre.y, 0,
+      stagedCentre.x, stagedCentre.y, 9);
+    halo.addColorStop(0, "rgba(255,120,170,0.3)");
+    halo.addColorStop(1, "rgba(255,46,136,0)");
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(stagedCentre.x, stagedCentre.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffd7e8";
+    ctx.beginPath();
+    ctx.arc(stagedCentre.x, stagedCentre.y, 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rainbow ripples: expanding segmented rings, hue cycling as
+  // they grow and sweeping around the circumference.
+  for (let i = ripples.length - 1; i >= 0; i--) {
+    const ripple = ripples[i]!;
+    const age = (now - ripple.at) / 0.95;
+    if (age >= 1) {
+      ripples.splice(i, 1);
+      continue;
+    }
+    const radius = r * 0.7 + age * (46 + 54 * ripple.strength);
+    const segments = 18;
+    ctx.lineWidth = 2.2 * (1 - age) + 0.6;
+    for (let seg = 0; seg < segments; seg++) {
+      const a0 = (seg / segments) * Math.PI * 2;
+      const a1 = ((seg + 1) / segments) * Math.PI * 2 + 0.02;
+      ctx.strokeStyle =
+        `hsla(${rainbowRippleHue(age, seg / segments).toFixed(0)}, 100%, 72%, ` +
+        `${(reduced ? 0.4 : 0.8) * ripple.strength * (1 - age)})`;
+      ctx.beginPath();
+      ctx.arc(ripple.x, ripple.y, radius, a0, a1);
+      ctx.stroke();
+    }
+  }
+
+  // Hoops, back half first so the ball passes *through* the
+  // ring: top arc behind the ball, bottom arc in front of it
+  // (drawn after the body below) — rotated in front of the
+  // room. Both hoops glow rainbow; a scored hoop flares
+  // brighter, expands and fades away (glow01 0→1).
+  const drawHoopArc = (hoop: BallHoop, front: boolean) => {
+    const glow = hoop.glow01 ?? 0;
+    if (hoop.scored && glow >= 1) return;
+    ctx.save();
+    ctx.globalAlpha = alpha * (hoop.scored ? 1 - glow : 1);
+    ctx.shadowColor = "rgba(255,46,136,0.95)";
+    ctx.shadowBlur = reduced ? 8
+      : hoop.scored ? 34 * (1 - glow) + 10
+      : 16 + Math.sin(t * 5 + hoop.index * 2) * 6;
+    ctx.strokeStyle =
+      `hsl(${((t * 110 + hoop.index * 180) % 360).toFixed(0)}, 100%, ${hoop.scored ? 84 : 76}%)`;
+    ctx.lineWidth = hoop.scored ? 6 * (1 - glow) + 1.5 : 4.5;
+    const grow = hoop.scored ? 1 + glow * 0.4 : 1;
+    ctx.beginPath();
+    ctx.ellipse(hoop.x, hoop.y, hoop.rx * grow, hoop.ry * grow,
+      hoop.rotation,
+      front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  };
+  if (phase.roaming) {
+    for (const hoop of hoops) {
+      if (!hoop.scored) {
+        ctx.save();
+        ctx.fillStyle = "rgba(255,46,136,0.07)";
+        ctx.beginPath();
+        ctx.ellipse(hoop.x, hoop.y, hoop.rx, hoop.ry,
+          hoop.rotation, 0, Math.PI * 2);
+        ctx.fill();
+        if (!reduced && hoop.entrance01 >= 1) {
+          const pulse01 = (t * 0.9 + hoop.index * 0.5) % 1;
+          ctx.strokeStyle =
+            `hsla(${((t * 110 + hoop.index * 180) % 360).toFixed(0)}, 100%, 78%, ${(1 - pulse01) * 0.5})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(hoop.x, hoop.y,
+            hoop.rx + pulse01 * 18, hoop.ry + pulse01 * 8,
+            hoop.rotation, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      drawHoopArc(hoop, false);
+    }
+  }
+
+  if (phase.roaming && ballFx.ballAlpha > 0) {
+    // Thin landing shadow on the floor at the ball's depth:
+    // it drops/swells as the ball bounces toward the viewer
+    // and rises/shrinks as it recedes. A hint ring only while
+    // hinting (idle hop / missed tap): where it will land is
+    // where to tap.
+    const floorY = H * 0.82;
+    const height01 = clamp01((floorY - dot.y) / (H * 0.36));
+    const shadowRx = baseR * proj.factor * (0.95 - height01 * 0.4);
+    ctx.fillStyle = `rgba(0,0,0,${0.35 - height01 * 0.2})`;
+    ctx.beginPath();
+    ctx.ellipse(proj.shadowX, proj.shadowY + 4, shadowRx,
+      shadowRx * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const hinting = now < dot.hintUntil || reduced;
+    if (hinting) {
+      const ringPulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5.2);
+      ctx.strokeStyle = `rgba(255,182,224,${0.3 + ringPulse * 0.45})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(proj.shadowX, proj.shadowY + 4,
+        shadowRx * (1.25 + ringPulse * 0.3),
+        shadowRx * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Held (caught for a throw): bright dotted aim lines to both
+  // remaining hoops, a faint one to the other dot, and a ring
+  // around the ball, so the throw reads.
+  if (dot.held && phase.roaming) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,182,224,0.22)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 7]);
+    ctx.beginPath();
+    ctx.moveTo(proj.x, proj.y);
+    ctx.lineTo(stagedCentre.x, stagedCentre.y);
+    ctx.stroke();
+    for (const hoop of hoops) {
+      if (hoop.scored) continue;
+      ctx.strokeStyle =
+        `hsla(${((t * 110 + hoop.index * 180) % 360).toFixed(0)}, 100%, 80%, 0.85)`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(proj.x, proj.y);
+      ctx.lineTo(hoop.x, hoop.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "rgba(255,215,232,0.85)";
+    ctx.beginPath();
+    ctx.arc(proj.x, proj.y, r + 7 + Math.sin(t * 6) * 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Minimalist body: one flat disc, red at the start and
+  // pinking gradually with growth, briefly lighter on a good
+  // tap, with a slight squash-and-stretch on bounces/flight.
+  const happy = now < dot.happyUntil || dot.held;
+  const stretch = reduced ? 0 : clamp01(Math.abs(dot.vy) / 1100) * 0.1;
+  const squashX = 1 + dot.squash * 0.14 - stretch * 0.5;
+  const squashY = 1 - dot.squash * 0.12 + stretch;
+  if (ballFx.ballAlpha > 0) {
+    // Vanish/return glow: a rainbow halo flaring as the ball
+    // disappears (both hoops done) or pops back after 20s.
+    if (ballFx.ballGlow01 > 0) {
+      ctx.save();
+      ctx.globalAlpha = alpha * ballFx.ballGlow01;
+      const haloR = r * (2.6 + ballFx.ballGlow01 * 2.2);
+      const halo = ctx.createRadialGradient(
+        proj.x, proj.y, 0, proj.x, proj.y, haloR);
+      halo.addColorStop(0, "rgba(255,255,255,0.9)");
+      halo.addColorStop(0.35,
+        `hsla(${((t * 160) % 360).toFixed(0)}, 100%, 76%, 0.65)`);
+      halo.addColorStop(1, "rgba(255,46,136,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(proj.x, proj.y, haloR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.globalAlpha = alpha * ballFx.ballAlpha;
+    ctx.translate(proj.x, proj.y);
+    const pop = 1 + Math.sin(Math.min(1, ballFx.ballGlow01) * Math.PI) * 0.3;
+    ctx.scale(squashX * pop, squashY * pop);
+    ctx.fillStyle = bouncyDotColour(phase.growth, happy);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // Glowing orbit dot: a faint circle around the ball, a
+    // brighter arc for the orbit travelled, and the dot itself
+    // stepping 10% of the circle per counted ball tap — one
+    // full orbit (10 taps) rotates the hoops in. No text.
+    if (ballFx.showOrbit && phase.roaming) {
+      ctx.save();
+      ctx.globalAlpha = alpha * ballFx.ballAlpha;
+      const orbitR = r + Math.max(9, r * 0.55);
+      const startAngle = -Math.PI / 2;
+      const angle = startAngle + dot.orbitAngle;
+      ctx.strokeStyle = "rgba(255,182,224,0.2)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(proj.x, proj.y, orbitR, 0, Math.PI * 2);
+      ctx.stroke();
+      if (dot.orbitAngle > 0.001) {
+        ctx.strokeStyle = "rgba(255,111,165,0.75)";
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(proj.x, proj.y, orbitR, startAngle,
+          startAngle + Math.min(dot.orbitAngle, Math.PI * 2));
+        ctx.stroke();
+      }
+      const pulseGlow = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 5.2);
+      // One more floating dot around the circle per successful
+      // tap: each counted tap leaves a dot at the step position
+      // the moving dot vacated, gently bobbing in place, so
+      // the ring fills dot by dot until ten taps ring the ball.
+      for (let i = 0; i < dot.orbitDotCount; i++) {
+        const dotAngle = startAngle + i * BALL_ORBIT_STEP_RADIANS;
+        const bob = reduced ? 0 : Math.sin(t * 2.2 + i * 1.7) * 1.6;
+        const fx = proj.x + Math.cos(dotAngle) * (orbitR + bob);
+        const fy = proj.y + Math.sin(dotAngle) * (orbitR + bob);
+        ctx.shadowColor = "rgba(255,111,165,0.8)";
+        ctx.shadowBlur = 7;
+        ctx.fillStyle = "rgba(255,240,247,0.92)";
+        ctx.beginPath();
+        ctx.arc(fx, fy, Math.max(2, r * 0.13), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ff2e88";
+        ctx.beginPath();
+        ctx.arc(fx, fy, Math.max(1.1, r * 0.07), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const orbitX = proj.x + Math.cos(angle) * orbitR;
+      const orbitY = proj.y + Math.sin(angle) * orbitR;
+      ctx.shadowColor = "rgba(255,111,165,0.95)";
+      ctx.shadowBlur = 10 + pulseGlow * 8;
+      ctx.fillStyle = "#fff0f7";
+      ctx.beginPath();
+      ctx.arc(orbitX, orbitY,
+        Math.max(2.6, r * 0.17) * (1 + pulseGlow * 0.12),
+        0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#ff2e88";
+      ctx.beginPath();
+      ctx.arc(orbitX, orbitY, Math.max(1.4, r * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  // Hoop front arcs over the ball: it threads the ring.
+  if (phase.roaming) {
+    for (const hoop of hoops) drawHoopArc(hoop, true);
+  }
+  ctx.restore();
 }
 
 function drawRoom(
@@ -2910,12 +5049,10 @@ function drawRoom(
   // death restarts compress proportionally.
   const visual = approachVisual(p);
   const ease = visual * visual * (3 - 2 * visual);
-  // Walking-gait camera: subtle bob/sway/roll, gone by lay-down/top-down.
+  // Walking-gait camera: subtle bob/sway translation only, gone
+  // by lay-down/top-down. No roll/rotation of the room.
   const gait = cameraGait(p, gaitSteps, t, reduced || tilt > 0);
   ctx.save();
-  ctx.translate(W / 2, H / 2);
-  ctx.rotate(gait.roll);
-  ctx.translate(-W / 2, -H / 2);
   const targetCentre = tilt === 0
     ? approachTargetCentre({
         W, H, p, gaitSteps, t, reduced, pointerX, pointerY,
@@ -2926,7 +5063,8 @@ function drawRoom(
   const cy = targetCentre?.cy ??
     lerp(H * 0.46, H * 0.56, tilt) + pointerY * 10 * visual + gait.y;
   const roomScale = Math.pow(orbDistanceFactor(p), 0.7);
-  // Bigger, more distant room: smaller back wall, longer walls.
+  // Standard cube room in the distance: smaller back wall,
+  // longer walls, all orthogonal.
   const backHW =
     lerp(1, W * ROOM_PERSPECTIVE.backHalfWidthFraction * dev.roomDepth, ease) / roomScale;
   const backHH =
@@ -2940,8 +5078,8 @@ function drawRoom(
   const lay = layDownProgress(p) * (1 - tilt);
   const r = targetCentre?.r ?? heartRadius(p, W, H) * dev.heartScale;
 
-  // Near opening overflows the frame asymmetrically; back wall is
-  // a skewed quad, not a rectangle (lowered orthogonality).
+  // Near opening overflows the frame symmetrically; back wall
+  // is a true rectangle — a standard cube-shaped room.
   const corners = roomNearCorners(W, H, tilt);
   const roomCy = cy - H * 0.07 * lay;
   const back = roomBackCorners({ cx, cy: roomCy, backHW, backHH, tilt });
@@ -2976,9 +5114,9 @@ function drawRoom(
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx, by); ctx.stroke();
     });
-    // Intermediate depth frames: perspective-spaced quads between
-    // the near opening and the distant back wall, skew easing with
-    // depth — the long walls that make the room read bigger.
+    // Intermediate depth frames: perspective-spaced rectangles
+    // between the near opening and the distant back wall — the
+    // long walls of the cube room.
     for (const depth of [0.34, 0.58, 0.8]) {
       const u = Math.pow(depth, 0.72);
       strokeQuad(
@@ -2986,8 +5124,8 @@ function drawRoom(
         `rgba(255,182,224,${(0.1 + depth * 0.16) * lineA})`,
       );
     }
-    // Floor/ceiling ribs converge along the skewed back edges,
-    // spread wider at the near end than the old orthogonal room.
+    // Floor/ceiling ribs converge along the back wall's top and
+    // bottom edges, spread wider at the near end.
     const edgePoint = (a: [number, number], b: [number, number], u: number) =>
       [lerp(a[0], b[0], u), lerp(a[1], b[1], u)] as [number, number];
     for (let i = -4; i <= 4; i++) {
@@ -3007,8 +5145,7 @@ function drawRoom(
       ctx.stroke();
     }
     strokeQuad(back, `rgba(255,143,171,${0.65 * lineA})`, 1.2);
-    // Inner back-wall frames inset toward the centroid, keeping
-    // the skew instead of snapping back to rectangles.
+    // Inner back-wall frames: smaller concentric rectangles.
     const centroid: [number, number] = [
       back.reduce((sum, [x]) => sum + x, 0) / 4,
       back.reduce((sum, [, y]) => sum + y, 0) / 4,
@@ -3104,35 +5241,57 @@ function drawRoom(
   }
 
   drawHeart(ctx, cx, heartCy, p, pulse, W, H, tilt, lay, dev.heartScale);
-  if (dev.showHitboxes && tilt === 0) {
-    // Owner-only accuracy target: exact centred circles, drawn in
-    // the same rolled scene transform that scoring maps back from.
+  if ((dev.showHitboxes || dev.showTargetRings) && tilt === 0) {
+    // Owner-only accuracy target rings (toggle: ◎ rings button
+    // on the DEV/SYNC sidebar / Dev → State), exact centred
+    // circles at the scoring centre, drawn as they physically
+    // are for ripple bounce: a 2.5% gap every 7.5% of
+    // circumference (13 gaps tiled, ~5.19% solid between),
+    // adjacent rings offset by half a cycle,
+    // matching ringHoleAt. The outer 75% ring is
+    // brighter/thicker so it is actually noticeable; labels and
+    // the centre dot stay hitbox-only.
     ctx.save();
     ctx.font = "600 10px system-ui, sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "bottom";
-    for (const ring of [...APPROACH_TARGET_RINGS].reverse()) {
+    const ringEntries = APPROACH_TARGET_RINGS.map((ring, index) => ({ ring, index }));
+    for (const { ring, index } of [...ringEntries].reverse()) {
       const radius = approachTargetDiameterPx(ring.diameterPercent, W) / 2;
+      const isBullseye = index === 0;
+      const isOuter = index === APPROACH_TARGET_RINGS.length - 1;
       ctx.beginPath();
       ctx.arc(cx, heartCy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = ring.award >= 2
+      ctx.strokeStyle = isBullseye
         ? "rgba(255,255,255,0.9)"
-        : "rgba(255,46,136,0.72)";
-      ctx.lineWidth = ring.award >= 2 ? 1.4 : 1;
-      ctx.setLineDash(ring.award === 0.1 ? [7, 6] : []);
+        : isOuter
+          ? "rgba(255,92,168,0.95)"
+          : "rgba(255,46,136,0.78)";
+      ctx.lineWidth = isBullseye ? 1.4 : isOuter ? 1.8 : 1.1;
+      const circumferencePx = 2 * Math.PI * radius;
+      ctx.setLineDash([
+        RING_SOLID_FRACTION * circumferencePx,
+        RING_GAP_FRACTION * circumferencePx,
+      ]);
+      ctx.lineDashOffset = index * (RING_CYCLE_FRACTION / 2) * circumferencePx;
       ctx.stroke();
-      ctx.fillStyle = "rgba(255,214,232,0.9)";
-      ctx.fillText(
-        `${ring.diameterPercent}% · +${ring.award}`,
-        cx + radius * 0.72,
-        heartCy - radius * 0.72,
-      );
+      if (dev.showHitboxes) {
+        ctx.fillStyle = "rgba(255,214,232,0.9)";
+        ctx.fillText(
+          `${ring.diameterPercent}% · base +${ring.award}`,
+          cx + radius * 0.72,
+          heartCy - radius * 0.72,
+        );
+      }
     }
     ctx.setLineDash([]);
-    ctx.beginPath();
-    ctx.arc(cx, heartCy, 2, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
+    ctx.lineDashOffset = 0;
+    if (dev.showHitboxes) {
+      ctx.beginPath();
+      ctx.arc(cx, heartCy, 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+    }
     ctx.restore();
   }
   ctx.restore();
@@ -3380,6 +5539,10 @@ function drawIly(
   ctx: CanvasRenderingContext2D, W: number, H: number,
   phaseT: number, pulse: number, reduced: boolean,
 ) {
+  // Centred in the heart (Dayne): the top-down heart centre is
+  // (W/2, H*0.56) and the letters sit exactly on it, slightly
+  // smaller than before and transparent, the heart showing
+  // through them.
   const cx = W / 2;
   const cy = H * 0.56;
   const r = Math.min(W, H) * 0.21;
@@ -3391,11 +5554,11 @@ function drawIly(
     const a = smooth(appearAt, appearAt + 0.45, phaseT);
     if (a <= 0) return;
     const pop = 1 + pulse * 0.05;
-    ctx.font = `600 ${Math.round(r * 0.62 * pop)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-    ctx.shadowColor = "rgba(255,46,136,0.9)";
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = `rgba(255,244,249,${a * 0.62})`;
-    ctx.fillText(letter, cx + (i - 1) * r * 0.68, cy - r * 0.04);
+    ctx.font = `600 ${Math.round(r * 0.5 * pop)}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+    ctx.shadowColor = "rgba(255,46,136,0.55)";
+    ctx.shadowBlur = 9;
+    ctx.fillStyle = `rgba(255,244,249,${a * 0.38})`;
+    ctx.fillText(letter, cx + (i - 1) * r * 0.55, cy);
     ctx.shadowBlur = 0;
   });
 }
@@ -3511,12 +5674,14 @@ function drawExplosion(
 function drawReally(ctx: CanvasRenderingContext2D, W: number, H: number, phaseT: number) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
-  // One word at a time, in order, each fading over 1.6s (half the old
-  // whole-phrase speed) and finishing before the next begins; every
-  // word sits in its final phrase position from the start. The
-  // complete phrase then holds 2.2s and fades out over 1.2s.
-  const { words, wordFadeSeconds, reallyHoldSeconds, reallyFadeOutSeconds } = REVELATION_TIMING;
-  const fadeInDone = wordFadeSeconds * words.length;
+  // One word at a time, in order, each fading in slowly over
+  // 1.6s with the next beginning after a 0.7s stagger, so the
+  // fades overlap and the phrase runs about 20% faster while
+  // still fading slowly (Dayne); every word sits in its final
+  // phrase position from the start. The complete phrase holds
+  // 1.4s, then fades out slowly over 2.0s.
+  const { words, wordFadeSeconds, wordStaggerSeconds, reallyHoldSeconds, reallyFadeOutSeconds } = REVELATION_TIMING;
+  const fadeInDone = wordStaggerSeconds * (words.length - 1) + wordFadeSeconds;
   const fadeOut = 1 - smooth(
     fadeInDone + reallyHoldSeconds,
     fadeInDone + reallyHoldSeconds + reallyFadeOutSeconds,
@@ -3531,7 +5696,11 @@ function drawReally(ctx: CanvasRenderingContext2D, W: number, H: number, phaseT:
   const totalWidth = widths.reduce((sum, w) => sum + w, 0) + gap * (words.length - 1);
   let x = W / 2 - totalWidth / 2;
   words.forEach((word, i) => {
-    const alpha = smooth(i * wordFadeSeconds, (i + 1) * wordFadeSeconds, phaseT) * fadeOut;
+    const alpha = smooth(
+      i * wordStaggerSeconds,
+      i * wordStaggerSeconds + wordFadeSeconds,
+      phaseT,
+    ) * fadeOut;
     if (alpha > 0) {
       ctx.fillStyle = `rgba(8,8,10,${alpha})`;
       ctx.fillText(word, x, H / 2);
@@ -4638,17 +6807,30 @@ function drawEcg(
  * branch scenery, then merge orbit as the destination resolves into a
  * tiny planet with a cute house on top. Scenery hue/parallax shift by
  * segment and branch so 160 taps travel somewhere, not in place.
+ *
+ * Space FX (astralFx.ts, the astral counterpart to the dark room's
+ * shimmers/ripples): tapping a star bursts stardust and launches
+ * orbital rings with moonlets riding them (extra rings collect
+ * one per 20 consecutive correct taps, up to 5 extra); a wrong
+ * star flares dull red and breaks the streak.
+ * Ambient: drifting nebula wisps, cosmic dust motes, periodic
+ * comets, twin pulsar beams sweeping from the destination star,
+ * a light pulse travelling the connected trail, and diffraction
+ * spikes + orbiting moonlets on the target star.
  */
 interface AstralNavView {
-  step: number; fork: AstralFork | null; attempts: number;
+  step: number; progress?: number; fork: AstralFork | null; attempts: number;
   wrong: number; wrongAt: number;
-  revisit: { branch: AstralFork; taps: number } | null; now: number;
+  revisit: { branch: AstralFork; taps: number; progress: number } | null; now: number;
+  showTargetRings?: boolean;
 }
 function drawAstral(
   ctx: CanvasRenderingContext2D, W: number, H: number, t: number,
   p: number, pulse: number, pointerX: number, pointerY: number,
   enterQ: number, reduced: boolean,
   nav: AstralNavView = { step: 159, fork: null, attempts: 0, wrong: -1, wrongAt: 0, revisit: null, now: 0 },
+  fx: { particles: AstralFxParticle[]; rings: AstralFxRing[] } =
+    { particles: [], rings: [] },
 ) {
   const cx = W / 2 + pointerX * 10;
   const cy = H * 0.47 + pointerY * 8;
@@ -4659,17 +6841,34 @@ function drawAstral(
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
-  for (let i = 0; i < 5; i++) {
-    const x = rand(i, 71) * W;
-    const y = rand(i, 72) * H;
-    const rr = Math.min(W, H) * (0.22 + rand(i, 73) * 0.3);
+  // Nebula wisps drifting slowly, tinted by branch with violet /
+  // cyan / gold variety so space has weather, not just pink fog.
+  const nebulaDrift = reduced ? 0.25 : 1;
+  for (let i = 0; i < 7; i++) {
+    const x = rand(i, 71) * W +
+      Math.sin(t * 0.021 * nebulaDrift + i * 1.7) * W * 0.045 +
+      pointerX * (6 + i * 2);
+    const y = rand(i, 72) * H +
+      Math.cos(t * 0.017 * nebulaDrift + i * 2.3) * H * 0.03 +
+      pointerY * (4 + i);
+    const rr = Math.min(W, H) * (0.2 + rand(i, 73) * 0.32) *
+      (1 + 0.06 * Math.sin(t * 0.11 + i * 2.1));
     const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
     const branchTint = nav.revisit?.branch ?? nav.fork;
-    g.addColorStop(0, branchTint === "pearl"
-      ? `rgba(196,214,255,${0.05 + rand(i, 74) * 0.05})`
+    const alpha = 0.045 + rand(i, 74) * 0.05;
+    const tint = branchTint === "pearl"
+      ? (i % 3 === 0 ? `rgba(140,220,255,${alpha})`
+        : i % 3 === 1 ? `rgba(196,214,255,${alpha})`
+        : `rgba(167,139,250,${alpha})`)
       : branchTint === "rose"
-        ? `rgba(255,64,110,${0.06 + rand(i, 74) * 0.06})`
-        : `rgba(255,46,136,${0.05 + rand(i, 74) * 0.05})`);
+        ? (i % 3 === 0 ? `rgba(255,209,102,${alpha * 0.8})`
+          : i % 3 === 1 ? `rgba(255,64,110,${alpha + 0.01})`
+          : `rgba(192,38,211,${alpha})`)
+        : (i % 4 === 0 ? `rgba(103,232,249,${alpha * 0.75})`
+          : i % 4 === 1 ? `rgba(167,139,250,${alpha})`
+          : i % 4 === 2 ? `rgba(255,209,102,${alpha * 0.65})`
+          : `rgba(255,46,136,${alpha})`);
+    g.addColorStop(0, tint);
     g.addColorStop(1, "rgba(255,46,136,0)");
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
@@ -4718,6 +6917,45 @@ function drawAstral(
     ctx.moveTo(x, y);
     ctx.lineTo(x + Math.cos(ang) * streak, y + Math.sin(ang) * streak * 0.82);
     ctx.stroke();
+  }
+
+  // Cosmic dust motes drifting and twinkling with parallax.
+  for (let i = 0; i < ASTRAL_DUST_COUNT; i++) {
+    const mote = astralDustMote(i, reduced ? t * 0.25 : t, W, H);
+    ctx.fillStyle = `hsla(${300 + (i % 5) * 18}, 90%, 88%, ${mote.alpha})`;
+    ctx.beginPath();
+    ctx.arc(
+      mote.x + pointerX * mote.depth * 12,
+      mote.y + pointerY * mote.depth * 9,
+      mote.radiusPx, 0, Math.PI * 2,
+    );
+    ctx.fill();
+  }
+
+  // Comets: periodic shooting stars with tapered glowing tails.
+  if (!reduced) {
+    for (let seed = 1; seed <= 2; seed++) {
+      const comet = astralCometState(t, seed, W, H);
+      if (!comet) continue;
+      const tailX = comet.x - comet.dx * comet.tailPx;
+      const tailY = comet.y - comet.dy * comet.tailPx;
+      const grad = ctx.createLinearGradient(tailX, tailY, comet.x, comet.y);
+      grad.addColorStop(0, "rgba(167,220,255,0)");
+      grad.addColorStop(0.7, `rgba(196,230,255,${0.35 * comet.alpha})`);
+      grad.addColorStop(1, `rgba(255,255,255,${0.9 * comet.alpha})`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+      ctx.shadowColor = "rgba(167,220,255,0.9)";
+      ctx.shadowBlur = 10 * comet.alpha;
+      ctx.beginPath();
+      ctx.moveTo(tailX, tailY);
+      ctx.lineTo(comet.x, comet.y);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = `rgba(255,255,255,${comet.alpha})`;
+      ctx.beginPath(); ctx.arc(comet.x, comet.y, 2.1, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // Journey constellation: connected trail through this segment's
@@ -4827,9 +7065,86 @@ function drawAstral(
           }
         }
       }
-      // next target, pulsing with the heartbeat
+      // Energy pulse travelling the connected trail from the
+      // segment's first star to the latest, so the constellation
+      // she has drawn feels alive.
+      if (trailTo > trailFrom + 1) {
+        const trailPts: [number, number][] = [];
+        for (let stp = trailFrom; stp < trailTo; stp++) {
+          trailPts.push(toPx(posAt(stp)));
+        }
+        let trailLen = 0;
+        for (let j = 1; j < trailPts.length; j++) {
+          trailLen += Math.hypot(
+            trailPts[j]![0] - trailPts[j - 1]![0],
+            trailPts[j]![1] - trailPts[j - 1]![1],
+          );
+        }
+        if (trailLen > 8) {
+          const pulseU = reduced ? 1 : (t * 0.13) % 1;
+          let remaining = trailLen * pulseU;
+          let px = trailPts[0]![0];
+          let py = trailPts[0]![1];
+          for (let j = 1; j < trailPts.length; j++) {
+            const [ax, ay] = trailPts[j - 1]!;
+            const [bx, by] = trailPts[j]!;
+            const segLen = Math.hypot(bx - ax, by - ay);
+            if (remaining <= segLen) {
+              const u = segLen > 0 ? remaining / segLen : 0;
+              px = ax + (bx - ax) * u;
+              py = ay + (by - ay) * u;
+              break;
+            }
+            remaining -= segLen;
+            px = bx; py = by;
+          }
+          const fade = reduced ? 0.35 : Math.sin(Math.PI * pulseU);
+          const pg = ctx.createRadialGradient(px, py, 0, px, py, 16);
+          pg.addColorStop(0, `rgba(255,255,255,${0.85 * fade})`);
+          pg.addColorStop(0.4, effectiveFork === "pearl"
+            ? `rgba(170,196,255,${0.45 * fade})`
+            : `rgba(255,143,171,${0.45 * fade})`);
+          pg.addColorStop(1, "rgba(255,92,168,0)");
+          ctx.fillStyle = pg;
+          ctx.beginPath(); ctx.arc(px, py, 16, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // Special star: pulsing with the heartbeat and orbiting
+      // its journey anchor (the tapper rings centre here).
       if (!houseReady) {
-        const [x, y] = toPx(posAt(effectiveStep));
+        const specialPos = astralSpecialStarPosition({
+          step: nav.step, fork: nav.fork, timeSec: nav.now,
+          viewportWidth: W, viewportHeight: H, reduced,
+          revisitBranch: nav.revisit?.branch ?? null,
+          revisitTaps: nav.revisit?.progress ?? 0,
+        });
+        const [x, y] = toPx(specialPos);
+        if (nav.showTargetRings) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(255,214,240,0.55)";
+          ctx.lineWidth = 1;
+          for (const ring of APPROACH_TARGET_RINGS) {
+            ctx.beginPath();
+            ctx.arc(x, y, approachTargetDiameterPx(ring.diameterPercent, W) / 2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        // Lit star signs orbit the special star, one glyph
+        // per stacking +1%.
+        const litSigns = astralLitSigns(
+          nav.revisit ? ASTRAL_TOTAL_TAPS : (nav.progress ?? nav.step));
+        litSigns.forEach((sign, i) => {
+          const ang = (i / Math.max(1, litSigns.length)) * Math.PI * 2 +
+            (reduced ? 0 : t * 0.35);
+          const orbitR = 34 + pulse * 4;
+          ctx.fillStyle = "rgba(255,209,102,0.92)";
+          ctx.font = "700 13px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(sign.glyph,
+            x + Math.cos(ang) * orbitR, y + Math.sin(ang) * orbitR * 0.72);
+        });
         if (nav.attempts >= 2 && trailTo > trailFrom) {
           const [x0, y0] = toPx(posAt(trailTo - 1));
           ctx.strokeStyle = `rgba(255,182,224,${0.3 + pulse * 0.4})`;
@@ -4869,6 +7184,36 @@ function drawAstral(
         ctx.beginPath();
         ctx.arc(x, y, r + 7 + pulse * 7, 0, Math.PI * 2);
         ctx.stroke();
+        // Diffraction spikes slowly rotating + two moonlets
+        // orbiting the target star on a tilted ring.
+        const spikeAng = reduced ? 0.4 : t * 0.22;
+        const spikeLen = r * (2.6 + pulse * 1.1);
+        ctx.strokeStyle = `rgba(255,240,247,${0.35 + pulse * 0.4})`;
+        ctx.lineWidth = 1.3;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const ang = spikeAng + (k / 4) * Math.PI * 2;
+          ctx.moveTo(x + Math.cos(ang) * r * 0.7, y + Math.sin(ang) * r * 0.7);
+          ctx.lineTo(x + Math.cos(ang) * spikeLen, y + Math.sin(ang) * spikeLen);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255,214,240,${0.18 + pulse * 0.16})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r + 16 + pulse * 4, (r + 16 + pulse * 4) * 0.38, -0.42, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let k = 0; k < 2; k++) {
+          const ang = (reduced ? k * Math.PI : t * (0.9 - k * 0.35) + k * Math.PI);
+          const orbitR = r + 16 + pulse * 4;
+          const mx = x + Math.cos(ang) * orbitR * Math.cos(-0.42) -
+            Math.sin(ang) * orbitR * 0.38 * Math.sin(-0.42);
+          const my = y + Math.cos(ang) * orbitR * Math.sin(-0.42) +
+            Math.sin(ang) * orbitR * 0.38 * Math.cos(-0.42);
+          ctx.fillStyle = k === 0
+            ? "rgba(255,240,247,0.95)" : "rgba(196,230,255,0.9)";
+          ctx.beginPath(); ctx.arc(mx, my, 2 - k * 0.5, 0, Math.PI * 2); ctx.fill();
+        }
         if (nav.attempts >= 4) {
           ctx.fillStyle = "rgba(255,240,247,0.95)";
           ctx.font = "700 13px system-ui, sans-serif";
@@ -4883,6 +7228,37 @@ function drawAstral(
   // Destination star brightens through the approach; the planet itself
   // resolves across the 24 merge taps (steps 135–159).
   const resolve = nav.revisit ? 0 : smooth(135, ASTRAL_HOUSE_STEP, nav.step);
+
+  // Twin pulsar beams sweeping from the destination star as it
+  // brightens, fading as the planet resolves over them.
+  const pulsar = astralPulsarStrength(p, resolve);
+  if (pulsar > 0.02) {
+    const beamAng = (reduced ? 0.7 : t * 0.35) + 0.7;
+    const beamLen = Math.max(W, H) * 0.62;
+    for (const side of [0, Math.PI]) {
+      const ang = beamAng + side;
+      const spread = 0.055 + pulse * 0.012;
+      const grad = ctx.createLinearGradient(
+        cx, cy, cx + Math.cos(ang) * beamLen, cy + Math.sin(ang) * beamLen,
+      );
+      grad.addColorStop(0, `rgba(255,240,247,${0.34 * pulsar})`);
+      grad.addColorStop(0.35, `rgba(196,220,255,${0.14 * pulsar})`);
+      grad.addColorStop(1, "rgba(167,139,250,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(
+        cx + Math.cos(ang - spread) * beamLen,
+        cy + Math.sin(ang - spread) * beamLen,
+      );
+      ctx.lineTo(
+        cx + Math.cos(ang + spread) * beamLen,
+        cy + Math.sin(ang + spread) * beamLen,
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
 
   if (resolve < 1) {
     const starR = lerp(4, Math.min(W, H) * 0.05, p) * (1 + pulse * 0.14);
@@ -4911,6 +7287,9 @@ function drawAstral(
     ctx.restore();
   }
 
+  // Tap FX on top of the scenery: orbital rings + stardust.
+  drawAstralFx(ctx, fx, nav.now, reduced);
+
   if (enterQ > 0) {
     const hx = cx;
     const hy = cy - planetR - planetR * 0.1;
@@ -4921,6 +7300,86 @@ function drawAstral(
     g.addColorStop(1, "rgba(255,143,171,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+  }
+}
+
+/**
+ * Astral tap FX: orbital rings expanding from the tapped star
+ * (tilted ellipses, a moonlet riding each ring) and stardust —
+ * grains plus four-point diffraction sparkles — swirling out
+ * and fading. Prunes finished particles/rings in place.
+ */
+function drawAstralFx(
+  ctx: CanvasRenderingContext2D,
+  fx: { particles: AstralFxParticle[]; rings: AstralFxRing[] },
+  now: number, reduced: boolean,
+) {
+  for (let i = fx.rings.length - 1; i >= 0; i--) {
+    const ring = fx.rings[i]!;
+    const state = astralRingState(ring, now - ring.at);
+    if (state.done) {
+      fx.rings.splice(i, 1);
+      continue;
+    }
+    if (state.alpha <= 0.004) continue;
+    const rx = state.radiusPx;
+    const ry = rx * 0.38;
+    ctx.save();
+    ctx.strokeStyle = ring.wrong
+      ? `hsla(348, 72%, 52%, ${state.alpha})`
+      : `hsla(${ring.hue}, 95%, 84%, ${state.alpha})`;
+    ctx.lineWidth = ring.wrong ? 1.6 : 1.4;
+    ctx.shadowColor = ring.wrong
+      ? "rgba(190,30,60,0.8)" : `hsla(${ring.hue}, 95%, 72%, 0.85)`;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.ellipse(ring.x, ring.y, rx, ry, ring.tilt, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (!ring.wrong) {
+      // Moonlet riding the ring.
+      const ang = (reduced ? 0.8 : (now - ring.at) * 2.6) + ring.tilt * 3;
+      const mx = ring.x + Math.cos(ang) * rx * Math.cos(ring.tilt) -
+        Math.sin(ang) * ry * Math.sin(ring.tilt);
+      const my = ring.y + Math.cos(ang) * rx * Math.sin(ring.tilt) +
+        Math.sin(ang) * ry * Math.cos(ring.tilt);
+      ctx.fillStyle = `hsla(${ring.hue}, 95%, 92%, ${Math.min(1, state.alpha + 0.25)})`;
+      ctx.beginPath(); ctx.arc(mx, my, 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+  for (let i = fx.particles.length - 1; i >= 0; i--) {
+    const particle = fx.particles[i]!;
+    const age = now - particle.at;
+    if (age > particle.life) {
+      fx.particles.splice(i, 1);
+      continue;
+    }
+    if (age < 0) continue;
+    const pos = astralParticlePosition(particle, age);
+    const alpha = Math.max(0, Math.min(0.95, pos.alpha));
+    if (alpha <= 0.01) continue;
+    if (particle.sparkle) {
+      const len = particle.size * (3.4 + alpha * 2.4);
+      const ang = particle.phase + (reduced ? 0 : age * 1.7);
+      ctx.strokeStyle = `hsla(${particle.hue}, 95%, 90%, ${alpha})`;
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (let k = 0; k < 4; k++) {
+        const a = ang + (k / 4) * Math.PI * 2;
+        ctx.moveTo(pos.x, pos.y);
+        ctx.lineTo(pos.x + Math.cos(a) * len, pos.y + Math.sin(a) * len);
+      }
+      ctx.stroke();
+      ctx.fillStyle = `hsla(${particle.hue}, 95%, 96%, ${alpha})`;
+      ctx.beginPath(); ctx.arc(pos.x, pos.y, particle.size * 0.55, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = `hsla(${particle.hue}, 92%, 84%, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, particle.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 

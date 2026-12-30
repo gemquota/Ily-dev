@@ -3,7 +3,7 @@ import type { ApiResponse } from "./api";
 import type { api } from "./api";
 import {
   OPENING_NARRATION_SETS, OPENING_NARRATION_THRESHOLDS,
-} from "./openingNarration";
+} from "../../server/src/openingNarration";
 
 export { OPENING_NARRATION_SETS, OPENING_NARRATION_THRESHOLDS };
 
@@ -81,7 +81,7 @@ const sc = (
   motion: extra.motion ?? "heartbeat pulse",
   reward: extra.reward ?? "the next Destination draws closer",
   parameters: extra.parameters ??
-    "accuracy target: centred circles 75/15/7.5/3/1.5% of scene width award 0.1/0.5/1/2/3 progress, outside 75% awards 0; required progress decays with deaths, triple 30: d(1)=30%, d(r)=d(r−1)×(1−30%×0.7^(r−2)), totals carried unrounded, no floor (Resets 1–20: 196, 155, 129, 111, 97, 85, 76, 68, 61, 54, 49, 44, 39, 35, 32, 29, 26, 23, 21, 19)",
+    "accuracy target: bullseye plus three rings spaced evenly out to the largest ring (radii step 12.25% of scene width) diameters 75/50.5/26/1.5% base award 0.12/0.30/0.66/1.80 progress (old flat 0.2/0.5/1.1/3 scaled 0.60) multiplied by the soft-ceiling bonus — core ceilings +200% roaming / +100% late zero upgrades, +300%/+200% max Prism (bounce ceiling 100 approached by consecutive hits tau 35, bar 34/tau 90, frozen 33/tau 6 satellites, charge 33/tau 150, each saturating exponentially; Prism doubles bar/frozen/charge ceilings and reaches them faster), streak milestones ×1.25/×1.5/×2 at 50/100/200, sustained reference run ~194 taps (~135 max Prism), roaming ball has perspective (shrinks and slows thrown up/away, swells/speeds at the floor) and is a bonus extra interspersed with tapping the dot, never the primary earner, with no instruction text: a glowing dot orbits it stepping 10% of a circle per counted tap, ten taps rotate two big hoops in from off screen at the very top (nearly 50% of the width each, tilted in front), catch it (tap-and-hold/drag) and throw through each hoop — scored hoop glows and disappears, both done the ball disappears for 20 taps while dot tapping earns as normal, then returns and repeats with hoops 20% smaller each cycle; flat bonus only (+0.25/hoop, +0.12 direct hit on the other dot, no Shimmer) — same mechanics + Prism upgrades + Shimmer in astral/rainforest/Caldera/temple layers; Prism (just Prism) hidden at first behind a prism shard — a distinct, superior crystal version of the rainbow shimmers, 12 ordered-spectrum faces with a white-hot core — that, once the first Shimmer gathers (5 held for each skill shard), has a 5% chance per tap to appear with the rainbow shimmers coming from near the dot, rising with them ~9s before drifting out of reach, tapping it unlocks a minimal icon talent tree (six branches from a central prism, outer nodes joined into two triangles; before the Lens centre upgrade, 5 Shimmer, only each branch's next talent is visible — the Lens turns Prism into a lens, lens icon + gold aperture border, revealing the whole tree, per-tap earning values and the streak — which only shows through the Lens; during development the Lens is on by default for the owner, unpersisted); a 2.5% gap every 7.5% of circumference, 5% solid between gaps, tiled as 13 gaps, 32.5% open), outside 75% awards 0; required progress decays with deaths, triple 30: d(1)=30%, d(r)=d(r−1)×(1−30%×0.7^(r−2)), totals carried unrounded, no floor (Resets 1–20: 196, 155, 129, 111, 97, 85, 76, 68, 61, 54, 49, 44, 39, 35, 32, 29, 26, 23, 21, 19)",
   planned: extra.planned,
   routeType: extra.routeType,
   branches: extra.branches,
@@ -91,14 +91,17 @@ const sc = (
 
 const narrationParameters =
   "opening narration, message decay A: Original has 24 lines at fresh progress thresholds " +
-  `${OPENING_NARRATION_THRESHOLDS.join(", ")}; Resets 1–20 drop exactly one line each, 23 down to 4, ` +
+  `${OPENING_NARRATION_THRESHOLDS.join(", ")} — 6 messages in the lengthened red dot (progress 1–118, spaced ~22 over the extra taps), ` +
+  "6 in the orb (119–192), 9 on the podium sequence (transform → lay-down, 231–350), " +
+  "plus 2 in the clear-orb/room reveal (193–230) and 1 in the final approach (351–360); " +
+  "Resets 1–20 drop exactly one line each, 23 down to 4, " +
   "semantically mapped lines with longer silence; resets beyond 20 reuse the Reset 20 four-line floor; " +
   "all thresholds scale proportionally (unique progress thresholds) on compressed restarts; " +
   "required approach progress follows triple 30 (30% drop on Reset 1, drop-rate decay 30% itself dropping 30% per reset, " +
-  "d(r)=d(r−1)×(1−30%×0.7^(r−2)), unrounded carry, no progress floor): Original 280, " +
-  "Resets 1–20 = 196, 155, 129, 111, 97, 85, 76, 68, 61, 54, 49, 44, 39, 35, 32, 29, 26, 23, 21, 19; " +
-  "cumulative resets only: Reset 19 = 1,330 progress / 266 messages = exactly 5.00 progress/message, " +
-  "Reset 20 = 1,349 / 270 = 4.996…, displayed 5.00 rounded";
+  "d(r)=d(r−1)×(1−30%×0.7^(r−2)), unrounded carry, no progress floor): Original 360 (80 bouncy red-dot prelude + 280 staging), " +
+  "Resets 1–20 = 252, 199, 166, 143, 124, 110, 98, 87, 78, 70, 63, 56, 51, 46, 41, 37, 33, 30, 27, 24; " +
+  "cumulative resets only: Reset 19 = 1,711 progress / 266 messages ≈ 6.43 progress/message, " +
+  "Reset 20 = 1,735 / 270 ≈ 6.43";
 
 const beatScenes = (loc: LocationId, jump: string): ProgScene[] =>
   BEATS.map((b, i) => ({ b, i })).filter(({ b }) => b.location === loc).map(({ b, i }) =>
@@ -116,35 +119,38 @@ const beatScenes = (loc: LocationId, jump: string): ProgScene[] =>
 export const DESTINATIONS: ProgDestination[] = [
   {
     id: "red-dot", title: "The Red Dot", area: "The Dark Room", stage: "Opening Approach",
-    purpose: "A tiny flat red circle pulses in blackness, twice as far away as before (progress 0–38 of 280). The opening narration begins; premature-death restarts use Reset 1–20 sets, dropping exactly one line each reset, from 23 lines to 4 (four-line floor beyond Reset 20), as the triple-30 approach compresses. Dark-room feedback: tap flash chance 100/50/25/12.5/0%; rainbow sparkles virtually none at first (top-centred 90° arc, ~30px ring, trending straight up), tap ejection across the top 180° scaling with taps/sec over the trailing 3s, sustained ≥90% rate growing them 3–15s then brightness/spin tiers every 15s to 1m; ripples originate at the tap point, reach ≤¼ phone height, and interact with the invisible award rings (holes every 5% of circumference).",
-    scenes: [sc("circle", "Tiny circle", "circle", "First contact in darkness; narration lines 1–3 land on fresh progress thresholds 1, 14 and 28.",
-      ["progress 1 · it's dark.", "progress 14 · why?", "progress 28 · do you see?"], "tap approach",
+    purpose: "A tiny flat red circle pulses in blackness (progress 0–118 of 360, lengthened by an 80-progress prelude so the extra taps space the messages out): it swells to a small minimalist flat orb (a third smaller, no gradient/gloss/glow/chevrons/heart) and jumps fast and erratically around the bottom half — varied hop heights, directions and timing — bouncing in 3D around the bottom half (real depth axis: hops/bounces/taps kick it toward/away from the viewer, growing and pushing down/out as it nears, shrinking and pulling up/in as it recedes, shadow tracking its depth), bouncing away from taps with a rainbow ripple — reaction scales with tap closeness: none at 3× radius, normal at 2×, double tapping the ball, triple in its centre 10% — hopping with a thin landing-shadow hint ring when idle to show where to tap — while tapping it advances toward a second red dot that appears as a single pixel at the centre where the first dot was and grows; at progress 118–150 the bouncy dot returns and merges into it as orb depth forms. The opening narration begins; premature-death restarts use Reset 1–20 sets, dropping exactly one line each reset, from 23 lines to 4 (four-line floor beyond Reset 20), as the triple-30 approach compresses. Dark-room feedback: no screen flash on tap; rainbow shimmers sparse, small and faint — virtually none at first (top-centred 90° arc, ~30px ring, trending straight up; passive rate and per-tap ejection both roughly halved), tap ejection across the top 180° scaling with taps/sec over the trailing 3s, sustained ≥90% rate growing them 3–15s then brightness/spin tiers every 15s to 1m; each shimmer is a crumpled faceted leaf/scrunched-paper scrap (5–9 rainbow faces at many angles) with a jointed-line skeleton (3 rainbow segments, node at each joint, so they read as articulated lines not dots) tumbling in 3D, faces sparkling as they catch the light, moving four times as fast (all translational speeds ×4 — ejection, rise, align, drift, flow, stream — same paths in a quarter of the time), riding a shared flowing current (coherent sway/bob, sideways current and updraft, so neighbours stream together; tap bursts stream out over ~0.05s as a ribbon) and spreading out as it climbs until they basically cover the full width at the very top of the screen, which they reach still visible before fading across the top edge; rendering is allocation-free with adaptive resolution for higher fps; the room is a standard cube-shaped room in the distance (orthogonal rectangle back wall, symmetric near opening) with no skew and no camera-roll rotation; ripples originate at the tap point as solid thin lines, travel ≤¼ phone height of path, and actually bounce off the invisible award rings — solid ring reflects the wavefront, only the gaps let it through — a 2.5% gap every 7.5% of circumference (5% solid between gaps, tiled as 13 gaps so it closes exactly, 32.5% open), adjacent rings offset by half a cycle; half the rings — bullseye plus three spaced evenly out to the largest ring (diameters 1.5/26/50.5/75% of width) with base awards (+1.80 bullseye, +0.66 first ring, then +0.30/+0.12; old flat +3/+1.1/+0.5/+0.2 scaled 0.60, keyboard base +0.60) multiplied by the soft-ceiling progress bonus — core ceilings +200% roaming / +100% late zero upgrades, +300%/+200% max Prism (bounce ceiling 100 approached by consecutive hits, bar 34, frozen 33, charge 33, each saturating exponentially; Prism doubles bar/frozen/charge ceilings and reaches them faster), streak milestones ×1.25/×1.5/×2 at 50/100/200, outside still 0; sustained first-ring averages 0.69/1.07/1.43/2.00 per tap over 10/100/200/400 taps (bonus +10/+71/+89/+99% approaching the late ceiling), reference run (continuous taps, focus-mean aim, 85% roaming bounce hits) ~194 taps vs 255.3 old flat (~135 max Prism), early taps paying less and sustained streaks substantially more; the initial dot starts at 0.9px, grows slowly and only pops out as the ball at progress 14 (full size ~116); the ball has perspective — largest/fastest at the floor, shrinking and slowing as it is thrown up and away — and is a bonus extra interspersed with tapping the dot, never the primary earner, with no instruction text: a little glowing dot orbits the ball stepping 10% of a circle per counted tap, one more floating dot joining the circle per successful tap until ten ring the ball, and ten taps (one full orbit) rotate two big hoops in from off screen at the very top, nearly 50% of the width each, tilted ±18° in front; then catch it (tap-and-hold/drag, bright aim lines to both hoops, faint to the other dot) and throw up through each hoop — a scored hoop glows and disappears, both done the ball itself disappears for 20 taps (rings re-centre on the dot, tapping earns as normal), then it returns and the cycle repeats with hoops 20% smaller each time; flat bonus only (+0.25 progress per hoop, +0.12 direct hit on the other dot, no combo/streak/Shimmer, once per throw, rim clips deflect), a miss lands back into roaming; same soft-ceiling mechanics, Prism upgrades and Shimmer earning in the astral, rainforest, Caldera Minima and Tiny Temple tapper layers; wavefront speed 100px/s (faster again, back up from the 10px/s creep; ~2.1s for a full ¼-height path on an 844px phone), faint, starting virtually transparent and greyscale when alone and gaining colour and opacity as more ripples share the screen (full colour at 12 on screen), and the rings are never drawn or lit up by a ripple (display only via the owner ◎ rings toggle on the DEV/SYNC sidebar, drawn with the same gap-every-7.5%/2.5%-gap pattern; the sidebar also carries an always-visible FPS readout and an instant full-reset button, owner only). Streak merge: taps within the hold window combine into one ripple held at minimum radius, charging thickness/colour/brightness strongly but release speed only slightly (100→150px/s at full charge); the ripple is not visually linked to the border combo bar — instead the bar's height sets the hold window (350ms empty → 1600ms full, so a higher bar lets it build more) and the time before release is a bright shimmer dropping down the bar from its highest filled point (top centre at a full bar) to the bottom centre eight times as fast as the hold (eight passes per hold, 4× the previous two-pass drop, the last arriving at release), glowing brighter with an iridescent rainbow sheen line passing through it as it falls, rendered at display rate (cached static bar base, 1.25× backing store, static frames skipped); a fresh ripple starts with no frozen satellites however high the bar is, then a second ripple spawns frozen around the main one at 20 taps merged into its streak, collecting another every further 20, drawn up to 5 while scoring satellites count uncapped toward the frozen ceiling, travelling locked at fixed offsets on release.",
+    scenes: [sc("circle", "Tiny circle / bouncy dot", "circle", "First contact in darkness; the dot swells orb-sized and bounces around the bottom half while a second dot grows from a pixel at the centre; 6 narration messages (lines 1–6) land in the red dot on fresh progress thresholds 1, 23, 44, 66, 88 and 110.",
+      ["progress 1 · it's dark.", "progress 23 · why?", "progress 44 · do you see?",
+       "progress 66 · in the distance?", "progress 88 · what is that?", "progress 110 · i can see."], "tap approach",
       { openingText: "it's dark.", parameters: narrationParameters })],
   },
   {
     id: "listening-room", title: "The Listening Room", area: "The Dark Room", stage: "Opening Approach",
-    purpose: "The orb gains depth and a perspective room fades in very slowly around it.",
+    purpose: "The orb gains depth and a standard cube-shaped room in the distance fades in very slowly around it — orthogonal walls, no skew, no rotation.",
     scenes: [
-      sc("orb", "Orb depth", "orb", "Progress 39–112 depth forming, 113–150 clear-orb dwell: flat circle becomes a shaded, rainbow-sparkling orb, camera walking-gait unsteady; narration lines 4–10 land on fresh progress thresholds 42–126.",
-        ["progress 42 · in the distance?", "progress 84 · it sparkles.", "progress 126 · it shimmers."], "tap approach",
-        { openingText: "in the distance?", parameters: narrationParameters }),
-      sc("room", "Room lines", "room", "Diagonal room lines and planes fade in over a long approach span while narration lines 11–14 land on fresh progress thresholds 140–182.",
-        ["progress 140 · as I approach.", "progress 154 · it pulses", "progress 182 · i think I see it."], "tap approach",
-        { openingText: "as I approach.", parameters: narrationParameters }),
+      sc("orb", "Orb depth", "orb", "Progress 119–192 depth forming, 193–230 clear-orb dwell: flat circle becomes a shaded, rainbow-sparkling orb, camera walking-gait bob/sway only (no roll/rotation); 6 narration messages (lines 7–12) land in the orb on fresh progress thresholds 128, 140, 152, 164, 176 and 188.",
+        ["progress 128 · it sparkles.", "progress 140 · it's so beautiful.", "progress 152 · can barely see it.",
+         "progress 164 · it shimmers.", "progress 176 · as I approach.", "progress 188 · it pulses"], "tap approach",
+        { openingText: "it sparkles.", parameters: narrationParameters }),
+      sc("room", "Room lines", "room", "Diagonal room lines and planes fade in over the clear-orb dwell (progress 193–230) while the 2 transition narration messages (lines 13–14) land on fresh progress thresholds 206 and 220.",
+        ["progress 206 · i now notice.", "progress 220 · i think I see it."], "tap approach",
+        { openingText: "i now notice.", parameters: narrationParameters }),
     ],
   },
   {
     id: "podium-heart", title: "The Podium Heart", area: "The Dark Room", stage: "Opening Approach",
-    purpose: "The orb transforms into a volumetric 3D heart (progress 151–208, complete 208); the podium rises progress 200–250 under a 42-progress upright dwell (209–250), then the heart lays flat over 20 progress (251–270) on the circular podium.",
+    purpose: "The orb transforms into a volumetric 3D heart (progress 231–288, complete 288); the podium rises progress 280–330 under a 42-progress upright dwell (289–330), then the heart lays flat over 20 progress (331–350) on the circular podium. 9 narration messages land across this podium sequence (progress 231–350).",
     scenes: [
-      sc("clear-heart", "Clear heart", "clear-heart", "Clear upright heart dwell, progress 209–250 (42 progress): beating and glimmering while the podium finishes rising (begun progress 200, fully risen progress 250); narration lines 15–20 land on fresh progress thresholds 194–246.",
-        ["progress 214 · it's beating.", "progress 238 · it's a heart.", "progress 246 · what is this?"], "tap approach",
+      sc("clear-heart", "Clear heart", "clear-heart", "Heart transform (progress 231–288) into the clear upright dwell (289–330, 42 progress): beating and glimmering while the podium finishes rising (begun progress 280, fully risen progress 330); narration lines 15–20 land on fresh progress thresholds 234, 248, 262, 276, 294 and 312.",
+        ["progress 234 · as I approach.", "progress 248 · i can see it.", "progress 262 · it's beating.",
+         "progress 276 · i can see it.", "progress 294 · it's a heart.", "progress 312 · what is this?"], "tap approach",
         { openingText: "as I approach.", parameters: narrationParameters }),
-      sc("mid-pitch", "Mid-pitch lay-down", "mid-pitch", "Lay-down, progress 251–270 (20 progress): the same 3D heart pitches backward — no sideways roll, no 2D swap; walking gait eases out; narration lines 21–23 land on fresh progress thresholds 252, 260 and 268.",
-        ["progress 252 · i don't understand.", "progress 260 · it lays atop", "progress 268 · a strange podium."], "tap approach",
+      sc("mid-pitch", "Mid-pitch lay-down", "mid-pitch", "Lay-down, progress 331–350 (20 progress): the same 3D heart pitches backward — no sideways roll, no 2D swap; walking gait eases out; narration lines 21–23 land on fresh progress thresholds 326, 338 and 348.",
+        ["progress 326 · i don't understand.", "progress 338 · it lays atop", "progress 348 · a strange podium."], "tap approach",
         { openingText: "i don't understand.", parameters: narrationParameters }),
-      sc("laid-down", "Laid-down approach", "laid-down", "Laid-down final approach, progress 271–280: flat on its back on the podium, apex toward camera; camera steady; narration line 24 lands on fresh progress 276.",
-        ["progress 276 · look closer.", "Final approach (271–280)", "Top-down ILY follows"], "tap approach",
+      sc("laid-down", "Laid-down approach", "laid-down", "Laid-down final approach, progress 351–360: flat on its back on the podium, apex toward camera; camera steady; narration line 24 lands on fresh progress 356.",
+        ["progress 356 · look closer.", "Final approach (351–360)", "Top-down ILY follows"], "tap approach",
         { openingText: "look closer.", parameters: narrationParameters }),
       sc("ily", "Top-down ILY", "ily", "Camera ascends overhead; podium top is a true circle; ILY held, then tap.",
         ["Camera to top-down", "ILY appears", "Tap to explode"], "tap"),
@@ -178,7 +184,7 @@ export const DESTINATIONS: ProgDestination[] = [
   },
   {
     id: "astral-plane", title: "The Astral Plane", area: "The Astral Interior", stage: "Astral Navigation",
-    purpose: "A 160-tap astral journey comparable to Stages 1+2: drift, constellation clusters, starfield approach, the first fork (rose/memory vs pearl/quiet), chosen branch, merge to the tiny planet.",
+    purpose: "A 160-tap astral journey comparable to Stages 1+2: drift, constellation clusters, starfield approach, the first fork (rose/memory vs pearl/quiet), chosen branch, merge to the tiny planet. Space FX: tapping a star bursts stardust (grains + diffraction sparkles, branch-tinted, scaling with tap rate and combo) and launches orbital rings with moonlets — extra rings collect one per 20 consecutive correct taps up to 5 extra (fresh streak starts on one ring); a wrong star flares dull red and breaks the streak. Ambient: drifting nebula wisps, cosmic dust, comets, twin pulsar beams from the destination star, a light pulse travelling the trail, diffraction spikes and orbiting moonlets on the target star.",
     loc: "stars",
     scenes: [
       sc("astral-drift", "Entry drift", "astral",
@@ -247,6 +253,12 @@ export const DESTINATIONS: ProgDestination[] = [
     loc: "garden",
     scenes: [sc("terrarium", "Terrarium rainforest", "terrarium", "Follow three firefly lights to the garden gate.",
       ["Fireflies ×3", "Garden gate"], "tap path")],
+  },
+  {
+    id: "wonderland", title: "Wonderland", area: "Down the Rabbit Hole", stage: "The Nested World",
+    purpose: "Abstract psychedelic tapper between the Terrarium Rainforest and Caldera Minima (Dayne, rebuilt at astral quality): deep colour fields, warped tunnel rings, spiral dot arms, contour ribbons, wireframe shards, radial streaks and dust, a destination core opening into a petal rose-window, and a Cheshire grin made of gradient light to follow. Palette and geometry morph continuously — violet/cyan falling, teal/gold orbiting, rose/gold/green blooming. 90 progress — down the rabbit hole 0–30, the mad tea party 30–60, the queen's garden 60–90. Same rings/bonus/Prism/Shimmer as every tapper layer; progress persists (house_journey.wonderland_hundredths + local), reload resumes, anyone already into Caldera is grandfathered past it.",
+    scenes: [sc("wonderland", "Wonderland tapper", "wonderland", "Follow the Cheshire grin through Wonderland.",
+      ["Down the rabbit hole", "Mad tea party", "Queen's garden"], "tap approach")],
   },
   {
     id: "garden", title: "The Enchanted Garden", area: "Inside the Heart", stage: "Organ Zones & House",
@@ -343,14 +355,15 @@ export const STAGE_2_AUDIT = {
   entryTapCountedInStage: 0,
   entryTapToEnter: 1,
   completionGate:
-    "After “I really do” has run 8.2s, the phase machine automatically enters surgeryFade — Stage 3 (Surgery), first Scene “Noisy surgery fade” (4s). No tap or choice gates completion.",
+    "After “I really do” has run 6.4s, the phase machine automatically enters surgeryFade — Stage 3 (Surgery), first Scene “Noisy surgery fade” (4s). No tap or choice gates completion.",
   nextStage: "Surgery",
   minimumActionsInsideStage: 0,
   minimumActionsIncludingEntryTap: 1,
-  // 2.3 explosion + 1.1 white (doubled from 0.55) + 8.2 really
-  // (3 words × 1.6s sequential + 2.2s hold + 1.2s fade-out).
-  normalDurationSeconds: 11.6,
-  reducedMotionDurationSeconds: 10.5,
+  // 2.3 explosion + 1.1 white (doubled from 0.55) + 6.4 really
+  // (3 words, slow 1.6s fades on a 0.7s stagger + 1.4s hold +
+  // 2.0s slow fade-out; about 20% faster than the old 8.2s).
+  normalDurationSeconds: 9.8,
+  reducedMotionDurationSeconds: 8.7,
   failureRetry:
     "No failure state, retry, death, progress loss or extra required tap exists in Stage 2. Taps during explosion/white/really have no gameplay effect and are excluded from tap-combo. Reloading after approach completion resumes in Surgery, so Revelation is bypassed rather than replayed; it is not a completion blocker.",
   authoredVsImplemented:
@@ -385,7 +398,7 @@ export const STAGE_2_AUDIT = {
       beat: "Words fade in one at a time",
       minimumActions: 0,
       variableActions: "None; extra taps ignored",
-      timing: "I fades in 0–1.6s, really 1.6–3.2s, do 3.2–4.8s — each word at half the old whole-phrase speed, finishing before the next begins, in its final phrase position",
+      timing: "I fades in 0–1.6s, really 0.7–2.3s, do 1.4–3.0s — slow 1.6s fades overlapping on a 0.7s stagger, each word in its final phrase position",
       implemented: "really phase, per-word alpha",
     },
     {
@@ -393,7 +406,7 @@ export const STAGE_2_AUDIT = {
       beat: "Complete phrase holds",
       minimumActions: 0,
       variableActions: "None; extra taps ignored",
-      timing: "Complete phrase holds at full opacity 4.8–7.0s (2.2s, as before)",
+      timing: "Complete phrase holds at full opacity 3.0–4.4s (1.4s)",
       implemented: "really phase",
     },
     {
@@ -401,7 +414,7 @@ export const STAGE_2_AUDIT = {
       beat: "Text fades out",
       minimumActions: 0,
       variableActions: "None; extra taps ignored",
-      timing: "Fades out 7.0–8.2s (1.2s, as before); completion at 8.2s",
+      timing: "Fades out slowly 4.4–6.4s (2.0s); completion at 6.4s into the gradual blurry surgery fade",
       implemented: "really → surgeryFade timer",
     },
   ] satisfies Stage2AuditBeat[],
@@ -434,7 +447,7 @@ export const STAGE_3_AUDIT = {
   area: "The Dark Room",
   destination: "The Operating Theatre",
   entryGate:
-    "Automatic: Revelation's “I really do” completes (8.2s) into surgeryFade, the 4s “Noisy surgery fade” Scene (noise curve, white overlay lifting), then the surgery phase at stage scalpel. No action gates entry. Reload/resume with approach progress already complete jumps straight to surgery stage scalpel, bypassing Revelation and the fade; it is not a completion blocker.",
+    "Automatic: Revelation's “I really do” completes (6.4s) into surgeryFade, the 4s “Noisy surgery fade” Scene (noise curve, white overlay lifting, blur shifting into focus), then the surgery phase at stage scalpel. No action gates entry. Reload/resume with approach progress already complete jumps straight to surgery stage scalpel, bypassing Revelation and the fade; it is not a completion blocker.",
   completionGate:
     "Touch only the white dot in the final Scene: stage done, total failures and deaths cleared, opening phase (2.3s, extracted dot expands) into the astral phase — Stage 4, Astral Navigation, Destination The Astral Plane. No other tap or choice gates completion.",
   nextStage: "Astral Navigation",

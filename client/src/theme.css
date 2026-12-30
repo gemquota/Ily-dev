@@ -34,6 +34,39 @@
 }
 
 body { font-family: var(--font-body); background: var(--bg); }
+
+/* No tap flash, anywhere: kill the platform tap-highlight and
+   long-press callout/selection on controls outright (not just
+   the full-screen tap surfaces), and stop overscroll glow.
+   The designed tap-flash overlay is long gone; what remained
+   was platform chrome painting over the tapped element. */
+html, body { overscroll-behavior: none; background: var(--bg); }
+* { -webkit-tap-highlight-color: transparent; }
+
+/* THE tap wash (Dayne, three rounds): the SDK base layer paints
+   every button :active with a 16% currentColor gradient
+   background-image (9% on :hover) as press feedback. ILY's tap
+   surfaces are full-screen buttons with near-white inherited
+   text colour, so every tap washed the whole screen translucent
+   white — sustained while fast tapping keeps :active engaged.
+   bg-transparent never touched it (that is background-color).
+   Kill the press/hover wash outright; designed gradient
+   utilities (bg-gradient-*) live in the utilities layer and
+   still win over this base-layer override. */
+@layer base {
+  button:hover, button:active,
+  [role="button"]:hover, [role="button"]:active,
+  [role="tab"]:hover, [role="tab"]:active,
+  [role="menuitem"]:hover, [role="menuitem"]:active,
+  [role="option"]:hover, [role="option"]:active {
+    background-image: none;
+  }
+}
+button {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .font-display { font-family: var(--font-display); }
 
 @keyframes ily-beat {
@@ -76,6 +109,16 @@ body { font-family: var(--font-body); background: var(--bg); }
 }
 .ily-petal-fall { animation: ily-petal-fall 2.7s cubic-bezier(.3,.6,.5,1) forwards; pointer-events: none; }
 
+/* Lil' Lava Lamp blobs: rise, wobble, sink. Rise height and
+   drift come from inline custom properties scaled by heat. */
+@keyframes ily-lava-blob {
+  0% { transform: translate(0, 0) scale(1, 0.82); }
+  38% { transform: translate(var(--lava-drift, 0%), calc(var(--lava-rise, -200%) * 0.72)) scale(0.88, 1.14); }
+  55% { transform: translate(calc(var(--lava-drift, 0%) * -0.6), var(--lava-rise, -200%)) scale(1.05, 0.92); }
+  100% { transform: translate(0, 0) scale(1, 0.82); }
+}
+.ily-lava-blob { animation: ily-lava-blob 7s ease-in-out infinite; will-change: transform; }
+
 @keyframes ily-orbit {
   from { transform: translate(-50%, -50%) rotate(0deg) translateX(31px) rotate(0deg); }
   to { transform: translate(-50%, -50%) rotate(360deg) translateX(31px) rotate(-360deg); }
@@ -115,6 +158,38 @@ body { font-family: var(--font-body); background: var(--bg); }
 }
 
 .ily-beat { animation: ily-beat 1.6s ease-in-out infinite; transform-origin: center; }
+
+/* The prism shard's halo: breathing light behind the crystal
+   (the shard itself is a canvas in Upgrades.tsx). */
+@keyframes ily-prism-halo {
+  0%, 100% { transform: scale(.82); opacity: .75; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+.ily-prism-halo { animation: ily-prism-halo 1.7s ease-in-out infinite; }
+
+/* A risen prism shard: appears small near the dot with the
+   rainbow shimmers, grows to full crystal as it rides the
+   stream up (drifting sideways by --shard-drift-x), then
+   fades out near the top of its climb. Duration matches
+   PRISM_SHARD_LIFE_SEC in approachParticles.ts. */
+@keyframes ily-prism-shard-rise {
+  0% { transform: translate(0, 0) scale(.45); opacity: 0; }
+  7% { opacity: 1; }
+  20% {
+    transform: translate(calc(var(--shard-drift-x, 0px) * 0.2), -8dvh)
+      scale(.94);
+    opacity: 1;
+  }
+  80% { opacity: 1; }
+  100% {
+    transform: translate(var(--shard-drift-x, 0px), -34dvh) scale(1);
+    opacity: 0;
+  }
+}
+.ily-prism-shard-rise {
+  animation: ily-prism-shard-rise 9s cubic-bezier(.25,.6,.35,1) forwards;
+  will-change: transform, opacity;
+}
 .ily-float { animation: ily-float 4s ease-in-out infinite; }
 .ily-twinkle { animation: ily-twinkle 2.4s ease-in-out infinite; }
 .ily-rise { animation: ily-rise .55s cubic-bezier(.2,.9,.3,1.2) both; }
@@ -123,7 +198,7 @@ body { font-family: var(--font-body); background: var(--bg); }
 .ily-glow { animation: ily-glow 2.6s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ily-beat, .ily-float, .ily-twinkle, .ily-rise, .ily-spin-slow, .ily-sway, .ily-glow, .ily-petal-fall, .ily-orbit, .ily-star-streak, .ily-travel-flash, .ily-narration {
+  .ily-beat, .ily-float, .ily-twinkle, .ily-rise, .ily-spin-slow, .ily-sway, .ily-glow, .ily-petal-fall, .ily-orbit, .ily-star-streak, .ily-travel-flash, .ily-narration, .ily-lava-blob, .ily-prism-halo, .ily-prism-shard-rise {
     animation: none !important;
   }
   * { transition-duration: 0.01ms !important; }

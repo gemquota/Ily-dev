@@ -10,17 +10,19 @@
  *   clicks(r) = clicks(r - 1) * (1 - d(r))
  *
  * carrying the unrounded click value forward and rounding only the
- * required/displayed click count. At the default 280-click base the
- * drop rates run 30%, 21%, 16.59%, 14.15127%, 12.6951…%, easing
- * toward ~9.93%, and Resets 1–20 require
- * 196, 155, 129, 111, 97, 85, 76, 68, 61, 54,
- * 49, 44, 39, 35, 32, 29, 26, 23, 21, 19 clicks.
+ * required/displayed click count. At the default 360-click base
+ * (80-progress bouncy red-dot prelude + 280 staging; start
+ * stretched a bit longer, was 60/340) the drop rates run 30%,
+ * 21%, 16.59%, 14.15127%, 12.6951…%, easing toward ~9.93%,
+ * and Resets 1–20 require
+ * 252, 199, 166, 143, 124, 110, 98, 87, 78, 70,
+ * 63, 56, 51, 46, 41, 37, 33, 30, 27, 24 clicks.
  * The same formula continues past Reset 20; there is no click floor
  * (required clicks are only clamped to at least 1 so the approach
  * always remains tappable).
  */
 
-export const APPROACH_BASE_CLICKS = 280;
+export const APPROACH_BASE_CLICKS = 360;
 
 function resetIndex(reset: number): number {
   return Math.max(0, Math.floor(Number.isFinite(reset) ? reset : 0));
@@ -84,9 +86,9 @@ export interface ApproachDecayRow {
  * the narration sets (decay A: 24 dropping one per reset to 4 at
  * Reset 20), supplied by the caller to keep this module free of
  * narration content. Cumulative columns exclude the Original play:
- * Reset 19 lands on 1,330 clicks / 266 messages = exactly 5.00
- * clicks per message; Reset 20 is 1,349 / 270 = 4.996…, which only
- * displays as 5.00 when rounded to two decimals.
+ * Reset 19 lands on 1,615 clicks / 266 messages ≈ 6.07 clicks per
+ * message (the lengthened red-dot sequence spaces messages over
+ * more taps); Reset 20 is 1,638 / 270 ≈ 6.07.
  */
 export function approachDecayRows(
   messageCountForReset: (reset: number) => number,

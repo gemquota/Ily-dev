@@ -3,6 +3,13 @@ import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { SEED_PHOTOS } from "./photos-data";
 import { syncActions } from "./sync";
+import {
+  LENS_COST, LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT,
+  SKILL_COST, UPGRADE_BRANCHES, UPGRADE_BRANCH_IDS, UPGRADE_COSTS,
+  emptyUpgradeTiers, nextSkillBranch, normalizeUpgradeTiers,
+  type UpgradeTiers,
+} from "./upgrades";
+import { buildStoryExport } from "./story";
 import { parseList, parseListStrict } from "./parseList";
 import { viewerIsOwner, viewerIsRissOrOwner, type ViewerLike } from "./auth";
 import { BEAT_FRAGMENTS, mergeProgressClaim } from "./progression";
@@ -17,6 +24,7 @@ function isOwner(ctx: Ctx): boolean {
 const RISS_MUSE_ID = ""; // Redacted in the public source snapshot; set in the live Space only.
 // Empty id authorizes nobody (auth.ts) — the redacted snapshot fails closed.
 
+
 function isRissOrOwner(ctx: Ctx): boolean {
   return viewerIsRissOrOwner(ctx.viewer as ViewerLike, RISS_MUSE_ID);
 }
@@ -26,6 +34,8 @@ function requireRissOrOwner(ctx: Ctx) {
     throw new Error("This garden grows only for Riss and Dayne.");
   }
 }
+
+// Journey map + merge guards live in ./progression (card 03).
 
 /**
  * One-time move of Dayne's seven supplied photos into blob storage.
@@ -58,13 +68,62 @@ async function ensureProgress(ctx: Ctx) {
   return row;
 }
 
+// Approach progress is fractional (base ring awards multiplied
+// by the soft-ceiling bonus × streak milestone, exact hundredths)
+// and stored in
+// progress.approach_step as integer hundredths. Migration 0007
+// multiplied whole steps by 10 (tenths); migration 0011
+// multiplies tenths by 10 again, so 160.0 stays 160.00.
+const approachProgressFromHundredths = (hundredths: number) => hundredths / 100;
+const approachHundredthsFromProgress = (progress: number) =>
+  Math.max(0, Math.round(progress * 100));
 
-// Approach progress is fractional (0.1 / 0.5 / 1 / 2 / 3 awards) and
-// stored in progress.approach_step as integer tenths. Migration 0007
-// multiplied the old whole-step value by 10, so 160 became 160.0.
-const approachProgressFromTenths = (tenths: number) => tenths / 10;
-const approachTenthsFromProgress = (progress: number) =>
-  Math.max(0, Math.round(progress * 10));
+const upgradeTiersShape = z.object({
+  bounce: z.number(), bar: z.number(), frozen: z.number(),
+  charge: z.number(), shimmer: z.number(), ripple: z.number(),
+  lens: z.number(),
+});
+const upgradeStateShape = z.object({
+  balance: z.number(), creditHundredths: z.number(),
+  lifetimeEarned: z.number(), lifetimeCreditHundredths: z.number(),
+  tiers: upgradeTiersShape,
+  // Hidden until the rainbow sparkle is tapped (unlockPrism).
+  prismUnlocked: z.boolean(),
+});
+type UpgradeStateOut = z.infer<typeof upgradeStateShape>;
+const emptyUpgradeState = (): UpgradeStateOut => ({
+  balance: 0, creditHundredths: 0, lifetimeEarned: 0,
+  lifetimeCreditHundredths: 0, tiers: emptyUpgradeTiers(),
+  prismUnlocked: false,
+});
+async function ensureUpgradeState(ctx: Ctx) {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.upgradeState)
+    .where(eq(schema.upgradeState.id, 1));
+  if (rows[0]) return rows[0];
+  const [row] = await db.insert(schema.upgradeState).values({ id: 1 }).returning();
+  if (!row) throw new Error("Could not plant the Shimmer branch.");
+  return row;
+}
+function upgradeStateOut(row: {
+  balance: number; creditHundredths: number; lifetimeEarned: number;
+  lifetimeCreditHundredths: number; tiers: string;
+  prismUnlocked?: number;
+}): UpgradeStateOut {
+  let tiers: UpgradeTiers = emptyUpgradeTiers();
+  try { tiers = normalizeUpgradeTiers(JSON.parse(row.tiers) as unknown); } catch { /* defaults */ }
+  return {
+    balance: row.balance, creditHundredths: row.creditHundredths,
+    lifetimeEarned: row.lifetimeEarned,
+    lifetimeCreditHundredths: row.lifetimeCreditHundredths, tiers,
+    // Rows from before the sparkle existed: anyone who already
+    // socketed a tier or gathered a first tier's worth keeps
+    // the Prism they already know.
+    prismUnlocked: row.prismUnlocked === 1 ||
+      Object.values(tiers).some((tier) => tier > 0) ||
+      row.lifetimeEarned >= 5,
+  };
+}
 
 const couponShape = z.object({
   ckey: z.string(), title: z.string(), kind: z.string(), detail: z.string(),
@@ -86,12 +145,16 @@ const progressionRouteShape = z.object({
   status: z.string(), updatedAt: z.string(),
 });
 const astralJourneyShape = z.object({
-  step: z.number(), fork: z.string(), attempts: z.number(),
+  step: z.number(), progress: z.number(), fork: z.string(), attempts: z.number(),
   reward: z.string(), revisited: z.array(z.string()),
   checkpoint: z.boolean(),
 });
 const houseJourneyShape = z.object({
   room: z.number(), state: z.string(), attempts: z.number(), completed: z.boolean(),
+  rainforestProgress: z.number(), wonderlandProgress: z.number(),
+  volcanoProgress: z.number(), templeProgress: z.number(),
+  wormholeDone: z.boolean(),
+  lavaLampFound: z.boolean(), lavaHeat: z.number(),
 });
 const answerShape = z.object({
   qkey: z.string(), question: z.string(), answer: z.string(), skipped: z.boolean(),
@@ -114,6 +177,7 @@ export const Actions = {
       progressionRoutes: z.array(progressionRouteShape),
       astralJourney: astralJourneyShape,
       houseJourney: houseJourneyShape,
+      upgrades: upgradeStateShape,
     }),
     async handler(ctx) {
       if (!isRissOrOwner(ctx)) {
@@ -121,8 +185,9 @@ export const Actions = {
           beat: 0, discovered: [], fragments: [], finale: false, growth: 0, approachStep: 0,
           isOwner: false, locked: true, answers: [], coupons: [], grown: [], photos: [],
           contentOverrides: [], progressionScenes: [], progressionRoutes: [],
-          astralJourney: { step: 0, fork: "", attempts: 0, reward: "", revisited: [], checkpoint: false },
-          houseJourney: { room: 0, state: "{}", attempts: 0, completed: false },
+          astralJourney: { step: 0, progress: 0, fork: "", attempts: 0, reward: "", revisited: [], checkpoint: false },
+          houseJourney: { room: 0, state: "{}", attempts: 0, completed: false, rainforestProgress: 0, wonderlandProgress: 0, volcanoProgress: 0, templeProgress: 0, wormholeDone: false, lavaLampFound: false, lavaHeat: 0 },
+          upgrades: emptyUpgradeState(),
         };
       }
       const db = ctx.db<typeof schema>();
@@ -137,6 +202,7 @@ export const Actions = {
         .orderBy(asc(schema.progressionRoutes.id));
       const astralRows = await db.select().from(schema.astralJourney)
         .where(eq(schema.astralJourney.id, 1));
+      const upgradeRow = await ensureUpgradeState(ctx);
       const houseRows = await db.select().from(schema.houseJourney)
         .where(eq(schema.houseJourney.id, 1));
       const prog = await db.select().from(schema.progressionScenes)
@@ -151,7 +217,7 @@ export const Actions = {
       return {
         beat: p.beat, discovered: parseListStrict(p.discovered, "progress.discovered"), fragments: parseListStrict(p.fragments, "progress.fragments"),
         finale: p.finale === 1, growth: p.growth,
-        approachStep: approachProgressFromTenths(p.approachStep),
+        approachStep: approachProgressFromHundredths(p.approachStep),
         isOwner: isOwner(ctx), locked: false,
         // Full answers are Dayne's journal material; other viewers only learn
         // which flowers were answered (plus the colour that tints the garden).
@@ -182,20 +248,30 @@ export const Actions = {
             branches: parseList(r.branches), sortOrder: r.sortOrder,
             updatedAt: r.updatedAt.toISOString(),
           })),
+        upgrades: upgradeStateOut(upgradeRow),
         astralJourney: astralRows[0]
           ? {
-              step: astralRows[0].step, fork: astralRows[0].fork,
+              step: astralRows[0].step,
+              progress: Math.max(astralRows[0].step, astralRows[0].progressHundredths / 100),
+              fork: astralRows[0].fork,
               attempts: astralRows[0].attempts, reward: astralRows[0].reward,
               revisited: parseList(astralRows[0].revisited),
               checkpoint: astralRows[0].checkpoint === 1,
             }
-          : { step: 0, fork: "", attempts: 0, reward: "", revisited: [], checkpoint: false },
+          : { step: 0, progress: 0, fork: "", attempts: 0, reward: "", revisited: [], checkpoint: false },
         houseJourney: houseRows[0]
           ? {
               room: houseRows[0].room, state: houseRows[0].state,
               attempts: houseRows[0].attempts, completed: houseRows[0].completed === 1,
+              rainforestProgress: houseRows[0].rainforestHundredths / 100,
+              wonderlandProgress: houseRows[0].wonderlandHundredths / 100,
+              volcanoProgress: houseRows[0].volcanoHundredths / 100,
+              templeProgress: houseRows[0].templeHundredths / 100,
+              wormholeDone: houseRows[0].wormholeDone === 1,
+              lavaLampFound: houseRows[0].lavaLampFound === 1,
+              lavaHeat: houseRows[0].lavaHeatHundredths / 100,
             }
-          : { room: 0, state: "{}", attempts: 0, completed: false },
+          : { room: 0, state: "{}", attempts: 0, completed: false, rainforestProgress: 0, wonderlandProgress: 0, volcanoProgress: 0, templeProgress: 0, wormholeDone: false, lavaLampFound: false, lavaHeat: 0 },
         progressionRoutes: progRoutes
           .filter((r) => isOwner(ctx) || r.status === "accepted" || r.status === "ready")
           .map((r) => ({
@@ -256,7 +332,7 @@ export const Actions = {
       await db.update(schema.progress).set({
         approachStep: args.reset
           ? 0
-          : Math.max(p.approachStep, approachTenthsFromProgress(args.step)),
+          : Math.max(p.approachStep, approachHundredthsFromProgress(args.step)),
         updatedAt: new Date(),
       }).where(eq(schema.progress.id, 1));
       return { ok: true };
@@ -502,7 +578,7 @@ export const Actions = {
           beat: args.beat, discovered: JSON.stringify(args.discovered),
           fragments: JSON.stringify(args.fragments), finale: args.finale ? 1 : 0,
           growth: args.growth,
-          approachStep: approachTenthsFromProgress(args.approachStep),
+          approachStep: approachHundredthsFromProgress(args.approachStep),
           updatedAt: new Date(),
         }).where(eq(schema.progress.id, 1)),
       ]);
@@ -613,7 +689,7 @@ export const Actions = {
       const p = await ensureProgress(ctx);
       const fragments = parseList(p.fragments);
       check("Progress row readable", p.id === 1,
-        `beat=${p.beat} fragments=${fragments.length} finale=${p.finale === 1} approachProgress=${approachProgressFromTenths(p.approachStep).toFixed(1)} (${p.approachStep} tenths).`);
+        `beat=${p.beat} fragments=${fragments.length} finale=${p.finale === 1} approachProgress=${approachProgressFromHundredths(p.approachStep).toFixed(1)} (${p.approachStep} hundredths).`);
       const journalRows = await db.select().from(schema.journal).orderBy(desc(schema.journal.id)).limit(1);
       check("Journal writable/readable", true,
         journalRows[0] ? `Latest entry #${journalRows[0].id} (${journalRows[0].kind}).` : "Journal empty but query succeeded.");
@@ -734,6 +810,7 @@ export const Actions = {
     description: "Persists Stage 4 astral journey progress, fork choice, branch reward and revisits; progress never regresses and the first fork choice is journal-logged.",
     request: z.object({
       step: z.number().int().min(0).max(160),
+      progress: z.number().min(0).max(160).optional(),
       fork: z.enum(["", "rose", "pearl"]),
       attempts: z.number().int().min(0).max(999),
       reward: z.string().max(120),
@@ -750,9 +827,16 @@ export const Actions = {
       const revisited = [...new Set([
         ...(existing ? parseList(existing.revisited) : []), ...args.revisited,
       ])];
+      const progressHundredths = Math.max(
+        existing?.progressHundredths ?? 0,
+        Math.round((args.progress ?? args.step) * 100),
+        Math.max(existing?.step ?? 0, args.step) * 100,
+      );
       const values = {
         id: 1,
-        step: Math.max(existing?.step ?? 0, args.step),
+        step: Math.min(160, Math.max(existing?.step ?? 0, args.step,
+          Math.floor(progressHundredths / 100))),
+        progressHundredths,
         fork,
         attempts: Math.max(existing?.attempts ?? 0, args.attempts),
         reward: args.reward || existing?.reward || "",
@@ -872,8 +956,355 @@ export const Actions = {
     },
   }),
 
+  saveRainforest: defineAction({
+    description: "Persists rainforest tapper progress after the Kafka house (0..120, monotonic); completion is journalled once.",
+    request: z.object({
+      progress: z.number().min(0).max(120),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.houseJourney)
+        .where(eq(schema.houseJourney.id, 1));
+      const existing = rows[0];
+      const hundredths = Math.max(
+        existing?.rainforestHundredths ?? 0,
+        Math.round(args.progress * 100),
+      );
+      if (existing) {
+        await db.update(schema.houseJourney)
+          .set({ rainforestHundredths: hundredths, updatedAt: new Date() })
+          .where(eq(schema.houseJourney.id, 1));
+      } else {
+        await db.insert(schema.houseJourney).values({
+          id: 1, rainforestHundredths: hundredths, updatedAt: new Date(),
+        });
+      }
+      if ((existing?.rainforestHundredths ?? 0) < 12000 && hundredths >= 12000) {
+        await log(ctx, "rainforest", "She followed the firefly through the rainforest and out into the garden clearing.");
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  earnShimmer: defineAction({
+    description: "Credits Shimmer earned from bonus progress (hundredths; 100 = 1 Shimmer) into the persistent upgrade balance; fractional credit carries.",
+    request: z.object({
+      creditHundredths: z.number().int().min(0).max(1000),
+    }),
+    response: z.object({ ok: z.literal(true), upgrades: upgradeStateShape }),
+    async handler(ctx, args) {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const row = await ensureUpgradeState(ctx);
+      const totalCredit = row.creditHundredths + args.creditHundredths;
+      const minted = Math.floor(totalCredit / 100);
+      const values = {
+        balance: row.balance + minted,
+        creditHundredths: totalCredit % 100,
+        lifetimeEarned: row.lifetimeEarned + minted,
+        lifetimeCreditHundredths: row.lifetimeCreditHundredths + args.creditHundredths,
+        updatedAt: new Date(),
+      };
+      await db.update(schema.upgradeState).set(values)
+        .where(eq(schema.upgradeState.id, 1));
+      return { ok: true as const, upgrades: upgradeStateOut({ ...row, ...values }) };
+    },
+  }),
+
+  unlockPrism: defineAction({
+    description: "Unlocks the hidden Prism: tapping its extra-bright rainbow sparkle (which appears once the first Shimmer has gathered) reveals the upgrade talent tree and sockets the first skill, Bounce I at the top centre, to use straight away; idempotent and journal-logged once.",
+    request: z.object({}),
+    response: z.object({ ok: z.literal(true), upgrades: upgradeStateShape }),
+    async handler(ctx) {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const row = await ensureUpgradeState(ctx);
+      const state = upgradeStateOut(row);
+      if (state.prismUnlocked) {
+        if (row.prismUnlocked !== 1) {
+          await db.update(schema.upgradeState)
+            .set({ prismUnlocked: 1, updatedAt: new Date() })
+            .where(eq(schema.upgradeState.id, 1));
+        }
+        return { ok: true as const, upgrades: state };
+      }
+      if (state.lifetimeEarned < 1 && state.balance < 1) {
+        throw new Error(
+          "The sparkle hasn't gathered enough light yet.");
+      }
+      // Acquiring the Prism sockets the first skill — Bounce I,
+      // top centre of the centre ring — to use straight away.
+      const tiers = state.tiers.bounce < 1
+        ? { ...state.tiers, bounce: 1 } : state.tiers;
+      await db.update(schema.upgradeState)
+        .set({
+          prismUnlocked: 1, tiers: JSON.stringify(tiers),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.upgradeState.id, 1));
+      await log(ctx, "upgrade",
+        "The rainbow sparkle opened: the Prism is unlocked, " +
+        "and its first skill (Bounce: Wider catch, top centre) " +
+        "is socketed.");
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        upgrades: { ...state, prismUnlocked: true, tiers },
+      };
+    },
+  }),
+
+  buyUpgrade: defineAction({
+    description: "Buys the next tier (5/15/40 Shimmer) of one Prism upgrade branch, or the Lens (5, centre: reveals the whole talent tree, per-tap earning values and the streak); tiers persist across every reset and are journal-logged.",
+    request: z.object({
+      branch: z.enum([...UPGRADE_BRANCH_IDS, "lens"]),
+    }),
+    response: z.object({ ok: z.literal(true), upgrades: upgradeStateShape }),
+    async handler(ctx, args) {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const row = await ensureUpgradeState(ctx);
+      const state = upgradeStateOut(row);
+      // During development the Lens is on by default for the
+      // owner, Prism included, so branch purchases work before
+      // the sparkle unlock; everyone else finds it first.
+      if (!state.prismUnlocked &&
+          !(LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT && isOwner(ctx))) {
+        throw new Error(
+          "Find the rainbow sparkle first — the Prism is still hidden.");
+      }
+      const tier = state.tiers[args.branch];
+      if (args.branch !== "lens" && tier < 1) {
+        const next = nextSkillBranch(state.tiers);
+        const nextBranch = UPGRADE_BRANCHES.find((b) => b.id === next);
+        throw new Error(
+          "First talents are skills: tap the rainbow facet " +
+          "sparkle to socket " +
+          `${nextBranch?.title ?? "the next skill"} ` +
+          "(skills unlock clockwise from the top centre).");
+      }
+      if (args.branch === "lens" && tier >= 1) {
+        throw new Error("The Prism is already a Lens.");
+      }
+      if (tier >= 3) throw new Error("That branch is already in full bloom.");
+      const cost = args.branch === "lens"
+        ? LENS_COST : UPGRADE_COSTS[tier] ?? 40;
+      if (state.balance < cost) {
+        throw new Error(`That leaf costs ${cost} Shimmer; you hold ${state.balance}.`);
+      }
+      const tiers = { ...state.tiers, [args.branch]: tier + 1 };
+      const values = {
+        balance: state.balance - cost,
+        tiers: JSON.stringify(tiers),
+        updatedAt: new Date(),
+      };
+      await db.update(schema.upgradeState).set(values)
+        .where(eq(schema.upgradeState.id, 1));
+      const branch = UPGRADE_BRANCHES.find((b) => b.id === args.branch);
+      await log(ctx, "upgrade", args.branch === "lens"
+        ? `The Prism became a Lens for ${cost} Shimmer: whole tree and earning values revealed.`
+        : `Prism upgrade: ${branch?.title ?? args.branch} tier ${tier + 1} ` +
+          `(${branch?.tiers[tier]?.name ?? ""}) for ${cost} Shimmer.`);
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        upgrades: { ...state, balance: values.balance, tiers },
+      };
+    },
+  }),
+
+  unlockFacetSkill: defineAction({
+    description: "Sockets the next skill — a branch's first talent, centre ring, clockwise from the top centre (Bounce, Bar, Frozen, Charge, Shimmer, Ripple) — by tapping its rainbow facet sparkle for 5 Shimmer, the same way the Prism itself is acquired; journal-logged.",
+    request: z.object({}),
+    response: z.object({
+      ok: z.literal(true),
+      branch: z.enum(UPGRADE_BRANCH_IDS),
+      upgrades: upgradeStateShape,
+    }),
+    async handler(ctx) {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const row = await ensureUpgradeState(ctx);
+      const state = upgradeStateOut(row);
+      if (!state.prismUnlocked &&
+          !(LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT && isOwner(ctx))) {
+        throw new Error(
+          "Find the rainbow sparkle first — the Prism is still hidden.");
+      }
+      const branchId = nextSkillBranch(state.tiers);
+      if (!branchId) {
+        throw new Error("Every skill is already socketed.");
+      }
+      if (state.balance < SKILL_COST) {
+        throw new Error(
+          `That facet needs ${SKILL_COST} Shimmer; you hold ${state.balance}.`);
+      }
+      const tiers = { ...state.tiers, [branchId]: 1 };
+      const values = {
+        balance: state.balance - SKILL_COST,
+        tiers: JSON.stringify(tiers),
+        prismUnlocked: 1,
+        updatedAt: new Date(),
+      };
+      await db.update(schema.upgradeState).set(values)
+        .where(eq(schema.upgradeState.id, 1));
+      const branch = UPGRADE_BRANCHES.find((b) => b.id === branchId);
+      await log(ctx, "upgrade",
+        `Facet sparkle tapped: skill socketed — ${branch?.title ?? branchId} ` +
+        `(${branch?.tiers[0]?.name ?? ""}) for ${SKILL_COST} Shimmer.`);
+      ctx.invalidateQueries();
+      return {
+        ok: true as const,
+        branch: branchId,
+        upgrades: {
+          ...state, balance: values.balance, tiers, prismUnlocked: true,
+        },
+      };
+    },
+  }),
+
+  devSetUpgrades: defineAction({
+    description: "Owner-only prototype controls: grant Shimmer, refund all tiers, or reset the upgrade state; journal-logged.",
+    request: z.object({
+      grant: z.number().int().min(0).max(1000).optional(),
+      refundAll: z.boolean().optional(),
+      reset: z.boolean().optional(),
+    }),
+    response: z.object({ ok: z.literal(true), upgrades: upgradeStateShape }),
+    async handler(ctx, args) {
+      if (!isOwner(ctx)) throw new Error("Upgrade prototype controls are Dayne's alone.");
+      const db = ctx.db<typeof schema>();
+      const row = await ensureUpgradeState(ctx);
+      const state = upgradeStateOut(row);
+      let values: Partial<typeof row> & { updatedAt: Date } = { updatedAt: new Date() };
+      if (args.reset) {
+        values = {
+          balance: 0, creditHundredths: 0, lifetimeEarned: 0,
+          lifetimeCreditHundredths: 0,
+          tiers: JSON.stringify(emptyUpgradeTiers()),
+          prismUnlocked: 0, updatedAt: new Date(),
+        };
+      } else {
+        let balance = state.balance + (args.grant ?? 0);
+        let tiers = state.tiers;
+        if (args.refundAll) {
+          for (const id of UPGRADE_BRANCH_IDS) {
+            for (let t = 0; t < state.tiers[id]; t++) balance += UPGRADE_COSTS[t] ?? 0;
+          }
+          if (state.tiers.lens >= 1) balance += LENS_COST;
+          tiers = emptyUpgradeTiers();
+        }
+        values = { balance, tiers: JSON.stringify(tiers), updatedAt: new Date() };
+      }
+      await db.update(schema.upgradeState).set(values)
+        .where(eq(schema.upgradeState.id, 1));
+      await log(ctx, "dev",
+        `Dev upgrade controls: ${args.reset ? "reset" : args.refundAll ? "refund all" : `grant ${args.grant ?? 0}`}.`);
+      ctx.invalidateQueries();
+      const fresh = await ensureUpgradeState(ctx);
+      return { ok: true as const, upgrades: upgradeStateOut(fresh) };
+    },
+  }),
+
+  exportStory: defineAction({
+    description: "Exports the full ILY story registry — every stage's narration cues with overrides resolved, plus the opening narration sets — for the Atlas Story tab.",
+    request: z.object({}),
+    response: z.object({
+      format: z.string(), version: z.number(),
+      stages: z.array(z.object({
+        id: z.string(), title: z.string(), area: z.string(),
+        cues: z.array(z.object({
+          id: z.string(), sceneId: z.string(), sceneTitle: z.string(),
+          trigger: z.string(), authoredText: z.string(),
+          overrideText: z.string().nullable(), enabled: z.boolean(),
+          resolvedText: z.string().nullable(), overrideKey: z.string(),
+        })),
+      })),
+      openingNarrationSets: z.array(z.object({
+        resetCount: z.number(), label: z.string(),
+        lines: z.array(z.string()), freshThresholds: z.array(z.number()),
+      })),
+    }),
+    async handler(ctx) {
+      requireRissOrOwner(ctx);
+      const overrides = await ctx.db<typeof schema>().select()
+        .from(schema.devContent).orderBy(asc(schema.devContent.id));
+      return buildStoryExport(overrides.map((o) => ({
+        ckey: o.ckey, value: o.value, enabled: o.enabled === 1,
+      })));
+    },
+  }),
+
+  saveChainStage: defineAction({
+    description: "Persists chain tapper progress after the terrarium: Wonderland, the psychedelic tapper (0..90), Caldera Minima, the microscopic volcano world (0..90), Tiny Temple (0..90), wormhole completion; monotonic, journalled once each. Also carries Lil' Lava Lamp found/heat (0..100) from Caldera.",
+    request: z.object({
+      stage: z.enum(["wonderland", "volcano", "temple", "wormhole"]),
+      progress: z.number().min(0).max(90),
+      lavaLampFound: z.boolean().optional(),
+      lavaHeat: z.number().min(0).max(100).optional(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const rows = await db.select().from(schema.houseJourney)
+        .where(eq(schema.houseJourney.id, 1));
+      const existing = rows[0];
+      const hundredths = Math.round(args.progress * 100);
+      const values = {
+        wonderlandHundredths: Math.max(existing?.wonderlandHundredths ?? 0,
+          args.stage === "wonderland" ? hundredths : 0),
+        volcanoHundredths: Math.max(existing?.volcanoHundredths ?? 0,
+          args.stage === "volcano" ? hundredths : 0),
+        templeHundredths: Math.max(existing?.templeHundredths ?? 0,
+          args.stage === "temple" ? hundredths : 0),
+        wormholeDone: (existing?.wormholeDone === 1 ||
+          args.stage === "wormhole") ? 1 : 0,
+        // Lil' Lava Lamp: once found, always found (until a
+        // reset deletes the row); heat is the client's live
+        // value, clamped, only overwritten when sent.
+        lavaLampFound: (existing?.lavaLampFound === 1 ||
+          args.lavaLampFound) ? 1 : 0,
+        lavaHeatHundredths: args.lavaHeat === undefined
+          ? (existing?.lavaHeatHundredths ?? 0)
+          : Math.round(Math.min(100, Math.max(0, args.lavaHeat)) * 100),
+        updatedAt: new Date(),
+      };
+      if (existing) {
+        await db.update(schema.houseJourney).set(values)
+          .where(eq(schema.houseJourney.id, 1));
+      } else {
+        await db.insert(schema.houseJourney).values({ id: 1, ...values });
+      }
+      if (existing?.lavaLampFound !== 1 && values.lavaLampFound === 1) {
+        await log(ctx, "lava-lamp",
+          "In Caldera Minima she found Lil' Lava Lamp, glowing away. Of course she did.");
+      }
+      if (args.stage === "wonderland" &&
+          (existing?.wonderlandHundredths ?? 0) < 9000 && values.wonderlandHundredths >= 9000) {
+        await log(ctx, "wonderland", "Through Wonderland, grinning: the rabbit hole opened onto ash.");
+      }
+      if (args.stage === "volcano" &&
+          (existing?.volcanoHundredths ?? 0) < 9000 && values.volcanoHundredths >= 9000) {
+        await log(ctx, "volcano", "She crossed Caldera Minima, ember by ember.");
+      }
+      if (args.stage === "temple" &&
+          (existing?.templeHundredths ?? 0) < 9000 && values.templeHundredths >= 9000) {
+        await log(ctx, "temple", "The Tiny Temple opened: a wormhole, back into space.");
+      }
+      if (args.stage === "wormhole" && existing?.wormholeDone !== 1) {
+        await log(ctx, "wormhole", "Through the wormhole, back into space — and home to the garden.");
+      }
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
   resetWorld: defineAction({
-    description: "Owner-only: resets the whole ILY journey, answers, coupons and grown things so Riss can discover it fresh. Photos are kept.",
+    description: "Owner-only: resets the whole ILY journey, answers, coupons and grown things so Riss can discover it fresh. Photos and Shimmer upgrades are kept.",
     request: z.object({}),
     response: okResponse,
     async handler(ctx): Promise<z.infer<typeof okResponse>> {

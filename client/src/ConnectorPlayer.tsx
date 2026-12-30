@@ -71,8 +71,13 @@ export function ConnectorPlayer({
     const started = performance.now() / 1000;
     const resize = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(canvas.clientWidth * dpr);
-      canvas.height = Math.round(canvas.clientHeight * dpr);
+      const nextW = Math.round(canvas.clientWidth * dpr);
+      const nextH = Math.round(canvas.clientHeight * dpr);
+      // Never blank the canvas by resizing to its current size.
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();

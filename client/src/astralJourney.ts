@@ -23,8 +23,10 @@
 export type AstralFork = "rose" | "pearl";
 
 export interface AstralJourneyState {
-  /** Counted taps completed, 0..160 (160 = house entered). */
+  /** Journey step (floor of progress), 0..160 (160 = house entered). */
   step: number;
+  /** Fractional tapper progress (dark-room mechanics in space). */
+  progress?: number;
   fork: AstralFork | null;
   attempts: number;
   /** Branch reward flavour earned at merge ("" until then). */
@@ -89,6 +91,94 @@ export const FORK_INFO: Record<AstralFork, {
     revisitReward: "the pearl route, wished too",
   },
 };
+
+/**
+ * Star signs: the constellation system, interspersed through
+ * the tapper journey as a stacking boost. Completing each
+ * figure — the drift arc, each of the six clusters, the
+ * approach spiral, the chosen branch figure and the merge
+ * orbit — lights one sign worth +1% on every later astral
+ * tap, stacking to +10%. Signs derive from progress, so
+ * they persist/resume with the journey and never regress.
+ */
+export interface AstralSign {
+  id: string;
+  glyph: string;
+  title: string;
+  /** Progress at which the figure completes and the sign lights. */
+  atProgress: number;
+}
+export const ASTRAL_SIGNS: readonly AstralSign[] = [
+  { id: "drift", glyph: "♈", title: "Drift sign", atProgress: 18 },
+  { id: "cluster-1", glyph: "♉", title: "First cluster sign", atProgress: 24 },
+  { id: "cluster-2", glyph: "♊", title: "Second cluster sign", atProgress: 30 },
+  { id: "cluster-3", glyph: "♋", title: "Third cluster sign", atProgress: 36 },
+  { id: "cluster-4", glyph: "♌", title: "Fourth cluster sign", atProgress: 42 },
+  { id: "cluster-5", glyph: "♍", title: "Fifth cluster sign", atProgress: 48 },
+  { id: "cluster-6", glyph: "♎", title: "Sixth cluster sign", atProgress: 54 },
+  { id: "approach", glyph: "♏", title: "Approach sign", atProgress: 84 },
+  { id: "branch", glyph: "♐", title: "Branch sign", atProgress: 135 },
+  { id: "merge", glyph: "♑", title: "Merge sign", atProgress: 159 },
+] as const;
+export const ASTRAL_SIGN_BONUS_PERCENT_EACH = 1;
+export function astralSignStacks(progress: number): number {
+  return ASTRAL_SIGNS.filter((sign) => progress >= sign.atProgress).length;
+}
+export function astralLitSigns(progress: number): AstralSign[] {
+  return ASTRAL_SIGNS.filter((sign) => progress >= sign.atProgress);
+}
+
+/** The special star the tapper rings centre on, by segment. */
+export function astralSpecialStarKind(
+  step: number, fork: AstralFork | null, revisit = false,
+): { id: string; title: string } {
+  if (revisit) {
+    return fork === "pearl"
+      ? { id: "pearl", title: "pearl star" }
+      : { id: "rose", title: "rose bloom star" };
+  }
+  switch (segmentForStep(step).id) {
+    case "drift": return { id: "drift", title: "drift star" };
+    case "clusters": return { id: "sign", title: "sign star" };
+    case "approach": return { id: "destination", title: "destination star" };
+    case "fork": return { id: "fork", title: "fork star" };
+    case "branch": return fork === "pearl"
+      ? { id: "pearl", title: "pearl star" }
+      : { id: "rose", title: "rose bloom star" };
+    case "merge": return { id: "orbit", title: "orbit star" };
+    case "house": return { id: "house", title: "house star" };
+  }
+}
+
+/**
+ * Special-star position: the journey anchor plus a small
+ * orbit, so the star drifts/bounces in space the way the
+ * orb roamed the dark room — tap accuracy is judged from
+ * where it visibly is. Reduced motion holds it on anchor.
+ */
+export function astralSpecialStarPosition(args: {
+  step: number;
+  fork: AstralFork | null;
+  timeSec: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  reduced?: boolean;
+  revisitBranch?: AstralFork | null;
+  revisitTaps?: number;
+}): AstralPoint {
+  const anchor = args.revisitBranch
+    ? branchPosition(args.revisitBranch,
+        Math.min(ASTRAL_BRANCH_TAPS - 1, Math.floor(args.revisitTaps ?? 0)))
+    : astralTargetPosition(args.step, args.fork);
+  if (args.reduced) return anchor;
+  const orbitPx = 16;
+  const dx = Math.cos(args.timeSec * 1.7 + args.step) * orbitPx;
+  const dy = Math.sin(args.timeSec * 2.3 + args.step * 0.7) * orbitPx * 0.72;
+  return astralSafePoint({
+    x: anchor.x + dx / Math.max(1, args.viewportWidth),
+    y: anchor.y + dy / Math.max(1, args.viewportHeight),
+  });
+}
 
 /** Sparse narration fragments at journey milestones (step reached → line). */
 export const ASTRAL_MILESTONES: Record<number, string> = {
@@ -264,7 +354,7 @@ export const ASTRAL_LOCAL_KEY = "ily-astral-journey";
 const LEGACY_LOCAL_KEY = "ily-astral-nav";
 
 export const emptyAstralJourney = (): AstralJourneyState => ({
-  step: 0, fork: null, attempts: 0, reward: "", revisited: [],
+  step: 0, progress: 0, fork: null, attempts: 0, reward: "", revisited: [],
 });
 
 export function normalizeAstralJourney(raw: unknown): AstralJourneyState {
@@ -276,8 +366,10 @@ export function normalizeAstralJourney(raw: unknown): AstralJourneyState {
   // (each old route star ≈ one cluster) so no progress is erased.
   if (typeof r.done === "boolean" && !("fork" in r)) {
     const oldStep = Math.min(6, Math.max(0, Math.floor(Number(r.step ?? 0)) || 0));
+    const legacyStep = r.done ? ASTRAL_HOUSE_STEP : oldStep === 0 ? 0 : 18 + oldStep * 6;
     return {
-      step: r.done ? ASTRAL_HOUSE_STEP : oldStep === 0 ? 0 : 18 + oldStep * 6,
+      step: legacyStep,
+      progress: legacyStep,
       fork: null,
       attempts: Math.min(999, Math.max(0, Math.floor(Number(r.attempts ?? 0)) || 0)),
       reward: "",
@@ -285,8 +377,11 @@ export function normalizeAstralJourney(raw: unknown): AstralJourneyState {
     };
   }
   const step = Math.min(ASTRAL_TOTAL_TAPS, Math.max(0, Math.floor(Number(r.step ?? 0)) || 0));
+  const progress = Math.min(ASTRAL_TOTAL_TAPS,
+    Math.max(step, Number(r.progress ?? step) || step));
   return {
     step,
+    progress,
     fork: r.fork === "rose" || r.fork === "pearl" ? r.fork : null,
     attempts: Math.min(999, Math.max(0, Math.floor(Number(r.attempts ?? 0)) || 0)),
     reward: typeof r.reward === "string" ? r.reward.slice(0, 120) : "",
@@ -321,10 +416,11 @@ export function saveLocalAstralJourney(state: AstralJourneyState): void {
 export function mergeAstralJourney(
   a: AstralJourneyState, b: AstralJourneyState,
 ): AstralJourneyState {
-  const lead = a.step >= b.step ? a : b;
+  const lead = (a.progress ?? a.step) >= (b.progress ?? b.step) ? a : b;
   const other = lead === a ? b : a;
   return {
     step: lead.step,
+    progress: Math.max(a.progress ?? a.step, b.progress ?? b.step),
     fork: lead.fork ?? other.fork,
     attempts: Math.max(a.attempts, b.attempts),
     reward: lead.reward || other.reward,

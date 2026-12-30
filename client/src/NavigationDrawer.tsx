@@ -1,20 +1,20 @@
-import { useMemo, useState } from "react";
-import { DESTINATIONS, destinationTitle, type ProgressionRecord, type ProgressionRoute } from "./progression";
+import { useMemo, useState, type ReactNode } from "react";
+import { DESTINATIONS, destinationTitle, type ProgressionRecord } from "./progression";
 import {
   NavigationPanel, navigationStatusFor,
-  type NavigationMode, type NavigationSelection,
+  type NavigationSelection,
 } from "./NavigationPanel";
 import { ConnectorPlayer } from "./ConnectorPlayer";
 
-/* NAV drawer — owner-only right-hand tab over the ILY app, alongside
-   DEV/SYNC. This is the former MAP drawer rebuilt: instead of a
-   read-only, star-map-styled copy of Dev → Progression, it hosts the
-   full interactive NavigationPanel (journey/tree/graph/overview/
-   generate + editor), the exact same surface the Dev console's
-   Navigation section now shows. The release star map is deferred
-   until after the astral plane / Kafka house; the in-game astral
-   star map is gameplay and untouched. Opening refetches state so
-   newly added scenes/routes repopulate without a reload. */
+/* NAV drawer — now lives inside the Dev menu (Dev → Navigation),
+   superseding the Dev drawer's own former Navigation version.
+   There is no standalone NAV tab/drawer anymore: this component
+   is the current nav drawer content (header, refresh, journey,
+   furthest-reached, connector preview) rendered in the Dev
+   bottom drawer, synced with the Dev sidebar tree via the
+   controlled selection props. Planning/authoring/tracking
+   (tree/graph/overview/generate/editor/planned) belongs to
+   ILY Atlas and was removed from ILY — see NavigationPanel. */
 
 export interface NavigationDrawerProps {
   discovered: string[];
@@ -28,16 +28,17 @@ export interface NavigationDrawerProps {
   houseRoom: number;
   houseCompleted: boolean;
   progressionScenes: ProgressionRecord[];
-  progressionRoutes: ProgressionRoute[];
+  selection: NavigationSelection;
+  setSelection: (selection: NavigationSelection) => void;
+  onSelectionChange?: (selection: NavigationSelection) => void;
   onJump: (jump: string) => void;
   refresh: () => Promise<unknown> | void;
   setNotice: (text: string) => void;
+  /** Host extras under the journey (Dev keeps its Scene tour here). */
+  footer?: ReactNode;
 }
 
 export function NavigationDrawer(props: NavigationDrawerProps) {
-  const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<NavigationMode>("journey");
-  const [selection, setSelection] = useState<NavigationSelection>(null);
   const [previewRecord, setPreviewRecord] = useState<ProgressionRecord | null>(null);
 
   const furthestDestId = useMemo(() => {
@@ -57,83 +58,40 @@ export function NavigationDrawer(props: NavigationDrawerProps) {
     return furthest;
   }, [props]);
 
-  const toggle = () => {
-    if (!open) void props.refresh();
-    setOpen(!open);
-  };
-
-  /* Jumping from the drawer closes it so the scene is actually
-     visible; previewing a connector keeps the drawer underneath. */
-  const jump = (target: string) => {
-    setOpen(false);
-    props.onJump(target);
-  };
-
   return (
-    <>
-      <button
-        type="button"
-        data-tap-combo="exclude"
-        aria-label={open ? "Close navigation drawer" : "Open navigation drawer (owner only)"}
-        aria-expanded={open}
-        onClick={toggle}
-        className="fixed right-0 z-[72] flex h-32 w-9 items-center justify-center rounded-l-2xl border-2 border-r-0 border-[#ff8fbf] bg-black/90 text-sm font-black tracking-[0.3em] text-[#ff8fbf] shadow-[0_0_18px_rgba(255,46,136,0.55)] transition-all duration-500 active:scale-95"
-        style={{ writingMode: "vertical-rl", top: "50dvh", transform: "translateY(-50%)" }}
-      >
-        {open ? "‹ NAV" : "NAV ›"}
-      </button>
-      {open && (
-        <aside
-          aria-label="Navigation drawer"
-          data-tap-combo="exclude"
-          className="fixed inset-y-0 right-0 z-[73] flex w-[min(96vw,560px)] flex-col border-l-2 border-[#ff2e88]/70 bg-[#0d040c]/98 shadow-2xl"
+    <section aria-label="Navigation drawer" data-tap-combo="exclude">
+      <div className="mb-3 flex items-center gap-2 border-b border-pink-300/20 pb-2.5">
+        <h3 className="font-display text-lg font-black tracking-wide text-[#ff8fbf]">
+          Navigation
+        </h3>
+        <span className="text-[11px] font-semibold text-pink-200/70">
+          places · scenes · jump
+        </span>
+        <button
+          type="button"
+          aria-label="Refresh navigation"
+          onClick={() => void props.refresh()}
+          className="ml-auto rounded-full border border-pink-300/40 px-3 py-1 text-xs font-black text-pink-100 active:scale-95"
         >
-          <div className="flex items-center gap-2 border-b border-pink-300/20 px-3 py-2.5 pt-safe">
-            <h2 className="font-display text-lg font-black tracking-wide text-[#ff8fbf]">
-              Navigation
-            </h2>
-            <span className="text-[11px] font-semibold text-pink-200/70">
-              places · scenes · routes
-            </span>
-            <button
-              type="button"
-              aria-label="Refresh navigation"
-              onClick={() => void props.refresh()}
-              className="ml-auto rounded-full border border-pink-300/40 px-3 py-1 text-xs font-black text-pink-100 active:scale-95"
-            >
-              ↻ Refresh
-            </button>
-            <button
-              type="button"
-              aria-label="Close navigation drawer"
-              onClick={() => setOpen(false)}
-              className="rounded-full border border-pink-300/40 px-3 py-1 text-xs font-black text-pink-100 active:scale-95"
-            >
-              ✕
-            </button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-safe pt-3">
-            <NavigationPanel
-              records={props.progressionScenes}
-              routes={props.progressionRoutes}
-              statusFor={(dest) => navigationStatusFor(dest, props)}
-              furthestDestId={furthestDestId}
-              mode={mode}
-              setMode={setMode}
-              selection={selection}
-              setSelection={setSelection}
-              onJump={jump}
-              onPreviewRecord={setPreviewRecord}
-              refresh={props.refresh}
-              setNotice={props.setNotice}
-            />
-          </div>
-        </aside>
-      )}
+          ↻ Refresh
+        </button>
+      </div>
+      <NavigationPanel
+        records={props.progressionScenes}
+        statusFor={(dest) => navigationStatusFor(dest, props)}
+        furthestDestId={furthestDestId}
+        selection={props.selection}
+        setSelection={props.setSelection}
+        onSelectionChange={props.onSelectionChange}
+        onJump={props.onJump}
+        onPreviewRecord={setPreviewRecord}
+        footer={props.footer}
+      />
       {previewRecord && (
         <div
           data-tap-combo="exclude"
-          className="fixed inset-0 z-[84]"
+          className="fixed z-[85]"
+          style={{ left: "30vw", top: 0, width: "70vw", height: "70dvh" }}
           role="dialog"
           aria-label={`Preview: ${previewRecord.title}`}
         >
@@ -146,8 +104,8 @@ export function NavigationDrawer(props: NavigationDrawerProps) {
               if (branch) {
                 const dest = DESTINATIONS.find((d) => d.id === branch);
                 props.setNotice(`Crossroad branch taken → ${destinationTitle(branch)}`);
-                setSelection({ kind: "destination", destId: branch });
-                if (dest?.scenes[0]) jump(dest.scenes[0].jump);
+                props.setSelection({ kind: "destination", destId: branch });
+                if (dest?.scenes[0]) props.onJump(dest.scenes[0].jump);
               } else {
                 props.setNotice(
                   `Connector Scene complete: ${previewRecord.title} → ${destinationTitle(previewRecord.toDestination)}`,
@@ -157,6 +115,6 @@ export function NavigationDrawer(props: NavigationDrawerProps) {
           />
         </div>
       )}
-    </>
+    </section>
   );
 }

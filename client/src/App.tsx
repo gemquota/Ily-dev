@@ -5,12 +5,33 @@ import { api, type ApiResponse } from "./api";
 import { Intro, DEFAULT_DEV_PARAMS, type DevParams } from "./Intro";
 import { HouseJourney, normalizeHouseState, type HouseState } from "./HouseJourney";
 import { DevDrawer, DEV_LAYOUT } from "./DevDrawer";
+import {
+  FpsBenchHud, useFpsBenchmark, type FpsBenchControl,
+} from "./FpsBenchmark";
 import { SyncDrawer } from "./SyncDrawer";
-import { NavigationDrawer } from "./NavigationDrawer";
+import { DemoDrawer } from "./DemoDrawer";
 import { StarMap, type StarMapNode } from "./StarMap";
 import { ConnectorPlayer } from "./ConnectorPlayer";
 import { TapComboLine, useTapCombo } from "./TapCombo";
 import { emptyApproachTelemetry, type ApproachTelemetry } from "./approachTarget";
+import {
+  LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT, UpgradeChrome,
+  type EarningView,
+} from "./Upgrades";
+import { LavaLampChrome } from "./LavaLamp";
+import {
+  lavaHeatAfterDecay, lavaHeatAfterTap,
+} from "../../server/src/lavaLamp";
+import { StoryNarration } from "./StoryNarration";
+import {
+  Rainforest, RAINFOREST_TOTAL, WONDERLAND_TOTAL,
+  rainforestSegment, wonderlandSegment,
+} from "./Rainforest";
+import {
+  UPGRADE_BRANCH_IDS, emptyUpgradeTiers, upgradeEffects,
+  type UpgradeBranchId,
+} from "../../server/src/upgrades";
+import { resolveStoryCue } from "../../server/src/story";
 import type { ProgressionRecord } from "./progression";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
@@ -1373,7 +1394,7 @@ function StomachZone({ onFeed, busy }: {
 
 /* ---------------- Main world ---------------- */
 
-type Stage = "puzzle" | "message" | "questions" | "house" | "finale" | "endless" | "visit";
+type Stage = "puzzle" | "message" | "questions" | "house" | "rainforest" | "wonderland" | "volcano" | "temple" | "wormhole" | "finale" | "endless" | "visit";
 type OverlayKind = "stars" | "coupons" | "album" | "journal" | "grow" | "endless-question" | "explicit" | null;
 
 export function App() {
@@ -1406,7 +1427,19 @@ export function App() {
   // Bumped on every restart so the Intro remounts from the red dot,
   // even when Restart is tapped mid-approach.
   const [introSession, setIntroSession] = useState(0);
+  // Live approach progress this session (null until the first
+  // tap/reset reports in; the persisted step stands in until
+  // then). Drives Restart's emphasis at progress 0.
+  const [liveApproachStep, setLiveApproachStep] =
+    useState<number | null>(null);
   const [devOpen, setDevOpen] = useState(false);
+  // FPS benchmark sandbox: while a run is live every persistence
+  // path below is suppressed, ily-* localStorage is snapshotted
+  // and restored, and Wonderland remounts from progress 0.
+  const [benchActive, setBenchActive] = useState(false);
+  const [benchSceneNonce, setBenchSceneNonce] = useState(0);
+  const benchSandboxRef = useRef(false);
+  const benchLocalSnapshotRef = useRef<Map<string, string> | null>(null);
   // Fixed Dev console geometry (30% sidebar / 30% bottom / 70x70
   // content); old remembered-size preferences are discarded.
   useEffect(() => {
@@ -1425,6 +1458,36 @@ export function App() {
   }, []);
   const [devJump, setDevJump] = useState<{ scene: string; nonce: number } | null>(null);
   const [houseDevRoom, setHouseDevRoom] = useState<number | null>(null);
+  const [rainforestProgress, setRainforestProgress] = useState<number>(() => {
+    try {
+      return Math.min(RAINFOREST_TOTAL, Math.max(0,
+        Number(window.localStorage.getItem("ily-rainforest-progress") ?? 0) || 0));
+    } catch { return 0; }
+  });
+  const [wonderlandProgress, setWonderlandProgress] = useState<number>(() => {
+    try {
+      return Math.min(WONDERLAND_TOTAL, Math.max(0,
+        Number(window.localStorage.getItem("ily-wonderland-progress") ?? 0) || 0));
+    } catch { return 0; }
+  });
+  const [volcanoProgress, setVolcanoProgress] = useState(0);
+  const [templeProgress, setTempleProgress] = useState(0);
+  // Lil' Lava Lamp (Caldera Minima item): found flag + heat.
+  // Local mirror for instant reload; server copy merges once
+  // on load and is written with chain-stage progress saves.
+  const [lavaFound, setLavaFound] = useState<boolean>(() => {
+    try { return window.localStorage.getItem("ily-lava-lamp-found") === "1"; }
+    catch { return false; }
+  });
+  const [lavaHeat, setLavaHeat] = useState<number>(() => {
+    try {
+      return Math.min(100, Math.max(0,
+        Number(window.localStorage.getItem("ily-lava-heat") ?? 0) || 0));
+    } catch { return 0; }
+  });
+  const lavaHeatRef = useRef(lavaHeat);
+  lavaHeatRef.current = lavaHeat;
+  const [lampNarration, setLampNarration] = useState(false);
   const [houseState, setHouseState] = useState<HouseState>(() => {
     try {
       const raw = window.localStorage.getItem("ily-house-journey");
@@ -1452,12 +1515,70 @@ export function App() {
         merged.baseTaps = 280;
         window.localStorage.setItem("ily-base-taps-280", "1");
       }
+      // One-time 280 -> 340: lengthened bouncy red-dot prelude.
+      if (merged.baseTaps === 280 && !window.localStorage.getItem("ily-base-taps-340")) {
+        merged.baseTaps = 340;
+        window.localStorage.setItem("ily-base-taps-340", "1");
+      }
+      // One-time 340 -> 360: start stretched a bit longer.
+      if (merged.baseTaps === 340 && !window.localStorage.getItem("ily-base-taps-360")) {
+        merged.baseTaps = 360;
+        window.localStorage.setItem("ily-base-taps-360", "1");
+      }
       return merged;
     } catch { return DEFAULT_DEV_PARAMS; }
   });
   const audioRef = useRef<AudioContext | null>(null);
   // Session tap-combo perimeter: survives scene changes, never persisted.
   const tapCombo = useTapCombo();
+  // Shimmer credit earned locally, flushed to the server in
+  // batches; persisted locally so a reload never loses it.
+  const [pendingCredit, setPendingCredit] = useState<number>(() => {
+    try {
+      return Math.max(0, Math.floor(
+        Number(window.localStorage.getItem("ily-shimmer-pending") ?? 0) || 0));
+    } catch { return 0; }
+  });
+  const pendingCreditRef = useRef(pendingCredit);
+  const creditFlushTimerRef = useRef<number | null>(null);
+  const [upgradeError, setUpgradeError] = useState("");
+  // Last tap's earning values, shown through the Lens.
+  const [lastEarning, setLastEarning] = useState<EarningView | null>(null);
+  // Counted taps across every tapper layer (dark room, astral,
+  // chain): each one rolls a due prism shard's 5% chance to
+  // appear with the shimmers from near the dot. Ball-bonus
+  // earnings (streakTaps 0) are not taps and never roll.
+  const [tapCount, setTapCount] = useState(0);
+  const handleEarning = (earning: EarningView) => {
+    setLastEarning(earning);
+    if (earning.streakTaps > 0) setTapCount((count) => count + 1);
+  };
+  const storedUpgradeTiers = data?.upgrades.tiers ?? emptyUpgradeTiers();
+  // Development default (Dayne): the Lens is on for the owner
+  // while ILY is being built — full tree, earning values and
+  // the streak (which only ever shows through the Lens) —
+  // without persisting or charging a purchase. Everyone else
+  // unlocks Prism and fits the Lens as designed.
+  const lensDevDefault = LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT &&
+    data?.isOwner === true && storedUpgradeTiers.lens < 1;
+  const upgradeTiers = lensDevDefault
+    ? { ...storedUpgradeTiers, lens: 1 }
+    : storedUpgradeTiers;
+  const upgradeState = data
+    ? {
+        ...data.upgrades,
+        tiers: upgradeTiers,
+        prismUnlocked: data.upgrades.prismUnlocked || lensDevDefault,
+      }
+    : null;
+  useEffect(() => {
+    const fx = upgradeEffects(upgradeTiers);
+    tapCombo.api.setModifiers({
+      graceMultiplier: fx.barGraceMultiplier,
+      decayMultiplier: fx.barDecayMultiplier,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(upgradeTiers)]);
 
   const explicitUnlock = useQuery({
     queryKey: ["explicit", explicitSlot],
@@ -1483,10 +1604,57 @@ export function App() {
       const serverHouse = normalizeHouseState(data.houseJourney);
       const mergedHouse = serverHouse.room > houseState.room || serverHouse.completed
         ? serverHouse : houseState;
+      if (data.houseJourney.rainforestProgress > rainforestProgress) {
+        setRainforestProgress(data.houseJourney.rainforestProgress);
+      }
+      if (data.houseJourney.wonderlandProgress > wonderlandProgress) {
+        setWonderlandProgress(data.houseJourney.wonderlandProgress);
+      }
+      if (data.houseJourney.volcanoProgress > volcanoProgress) {
+        setVolcanoProgress(data.houseJourney.volcanoProgress);
+      }
+      if (data.houseJourney.templeProgress > templeProgress) {
+        setTempleProgress(data.houseJourney.templeProgress);
+      }
+      if (data.houseJourney.lavaLampFound) {
+        setLavaFound(true);
+        setLavaHeat(data.houseJourney.lavaHeat);
+      } else if (data.houseJourney.volcanoProgress > 0) {
+        // Already in/past Caldera before the lamp existed:
+        // it was there all along, glowing in the ash.
+        setLavaFound(true);
+      }
       if (mergedHouse.room !== houseState.room || mergedHouse.completed !== houseState.completed) {
         setHouseState(mergedHouse);
       }
-      if (data.beat >= 1 && !mergedHouse.completed &&
+      const mergedRainforest = Math.max(
+        rainforestProgress, data.houseJourney.rainforestProgress);
+      if (mergedHouse.completed && data.beat === 1 &&
+          mergedRainforest > 0 && mergedRainforest < RAINFOREST_TOTAL) {
+        setIntroDone(true);
+        setStage("rainforest");
+      } else if (mergedHouse.completed && data.beat === 1 &&
+          mergedRainforest >= RAINFOREST_TOTAL &&
+          data.houseJourney.volcanoProgress === 0 &&
+          Math.max(wonderlandProgress,
+            data.houseJourney.wonderlandProgress) < WONDERLAND_TOTAL) {
+        // Wonderland sits between Terrarium and Caldera; anyone
+        // already into Caldera is grandfathered past it.
+        setIntroDone(true);
+        setStage("wonderland");
+      } else if (mergedHouse.completed && data.beat === 1 &&
+          mergedRainforest >= RAINFOREST_TOTAL &&
+          data.houseJourney.volcanoProgress > 0 &&
+          data.houseJourney.volcanoProgress < 90) {
+        setIntroDone(true);
+        setStage("volcano");
+      } else if (mergedHouse.completed && data.beat === 1 &&
+          data.houseJourney.volcanoProgress >= 90 &&
+          data.houseJourney.templeProgress > 0 &&
+          data.houseJourney.templeProgress < 90) {
+        setIntroDone(true);
+        setStage("temple");
+      } else if (data.beat >= 1 && !mergedHouse.completed &&
           (mergedHouse.room > 1 || mergedHouse.attempts > 0 || Object.keys(mergedHouse.sub).length > 0)) {
         setIntroDone(true);
         setStage("house");
@@ -1501,6 +1669,38 @@ export function App() {
     const t = window.setTimeout(() => setHintVisible(true), 20000);
     return () => window.clearTimeout(t);
   }, [stage, beatIdx]);
+
+  // Lil' Lava Lamp acquisition: first entering Caldera Minima.
+  useEffect(() => {
+    if (stage !== "volcano" || lavaFound) return;
+    setLavaFound(true);
+    setLavaHeat((heat) => Math.max(heat, 18));
+    setNotice("🪔 Found in the ash: Lil' Lava Lamp. Its blobs love heat. 💗");
+    setLampNarration(true);
+    const t = window.setTimeout(() => setLampNarration(false), 4200);
+    try { window.localStorage.setItem("ily-lava-lamp-found", "1"); } catch { /* ignore */ }
+    if (data && !data.locked) {
+      void api.saveChainStage({
+        stage: "volcano", progress: volcanoProgress,
+        lavaLampFound: true, lavaHeat: Math.max(lavaHeatRef.current, 18),
+      }).catch(() => undefined);
+    }
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, lavaFound]);
+
+  // The lamp cools while lingering in the caldera/temple.
+  useEffect(() => {
+    if (!lavaFound || (stage !== "volcano" && stage !== "temple")) return;
+    const id = window.setInterval(() => {
+      setLavaHeat((heat) => {
+        const next = lavaHeatAfterDecay(heat, 0.5);
+        try { window.localStorage.setItem("ily-lava-heat", String(next)); } catch { /* ignore */ }
+        return next;
+      });
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [lavaFound, stage]);
 
   useEffect(() => {
     try { window.localStorage.setItem("ily-dev-params", JSON.stringify(devParams)); } catch { /* ignore */ }
@@ -1532,7 +1732,7 @@ export function App() {
   }, [data?.isOwner]);
 
   useEffect(() => {
-    if (!devOpen) return;
+    if (!data?.isOwner) return;
     let frames = 0;
     let last = performance.now();
     let raf = 0;
@@ -1547,7 +1747,7 @@ export function App() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [devOpen]);
+  }, [data?.isOwner]);
 
   const chime = useCallback((freq = 880) => {
     if (!soundOn) return;
@@ -1568,6 +1768,98 @@ export function App() {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["state"] });
 
+  const flushShimmerCredit = async (): Promise<boolean> => {
+    if (!data || data.locked) return false;
+    let pending = pendingCreditRef.current;
+    if (pending <= 0) return true;
+    try {
+      while (pending > 0) {
+        const chunk = Math.min(1000, pending);
+        await api.earnShimmer({ creditHundredths: chunk });
+        pending -= chunk;
+        pendingCreditRef.current = pending;
+        setPendingCredit(pending);
+        try {
+          window.localStorage.setItem("ily-shimmer-pending", String(pending));
+        } catch { /* server copy is authoritative once flushed */ }
+      }
+      setUpgradeError("");
+      await refresh();
+      return true;
+    } catch (e) {
+      setUpgradeError(e instanceof Error
+        ? e.message : "Shimmer could not be gathered just now.");
+      return false;
+    }
+  };
+  const earnShimmerCredit = (creditHundredths: number) => {
+    if (benchSandboxRef.current) return;
+    if (creditHundredths <= 0) return;
+    pendingCreditRef.current += creditHundredths;
+    setPendingCredit(pendingCreditRef.current);
+    try {
+      window.localStorage.setItem(
+        "ily-shimmer-pending", String(pendingCreditRef.current));
+    } catch { /* flush below still applies */ }
+    if (creditFlushTimerRef.current) {
+      window.clearTimeout(creditFlushTimerRef.current);
+    }
+    creditFlushTimerRef.current = window.setTimeout(() => {
+      creditFlushTimerRef.current = null;
+      void flushShimmerCredit();
+    }, 1500);
+  };
+  const buyUpgrade = async (branch: UpgradeBranchId | "lens") => {
+    setUpgradeError("");
+    await flushShimmerCredit();
+    try {
+      await api.buyUpgrade({ branch });
+      chime(1318);
+      await refresh();
+    } catch (e) {
+      setUpgradeError(e instanceof Error
+        ? e.message : "That leaf would not grow just now.");
+    }
+  };
+  const unlockPrism = async () => {
+    setUpgradeError("");
+    await flushShimmerCredit();
+    try {
+      await api.unlockPrism({});
+      chime(1568);
+      await refresh();
+    } catch (e) {
+      setUpgradeError(e instanceof Error
+        ? e.message : "The sparkle slipped away just now.");
+      throw e;
+    }
+  };
+  const unlockFacetSkill = async () => {
+    setUpgradeError("");
+    await flushShimmerCredit();
+    try {
+      const result = await api.unlockFacetSkill({});
+      chime(1568);
+      await refresh();
+      return result.branch;
+    } catch (e) {
+      setUpgradeError(e instanceof Error
+        ? e.message : "The facet sparkle slipped away just now.");
+      throw e;
+    }
+  };
+  const devUpgradeControl = async (
+    args: { grant?: number; refundAll?: boolean; reset?: boolean },
+  ) => {
+    setUpgradeError("");
+    try {
+      await api.devSetUpgrades(args);
+      await refresh();
+    } catch (e) {
+      setUpgradeError(e instanceof Error ? e.message : "Dev control failed.");
+    }
+  };
+
   const fragments = useMemo(() => new Set(data?.fragments ?? []), [data]);
   const discovered = useMemo(() => new Set(data?.discovered ?? []), [data]);
   const overrideMap = useMemo(
@@ -1582,6 +1874,9 @@ export function App() {
   const beatBase: Beat = BEATS[beatIdx ?? 0] ?? BEATS[0]!;
   const beat: Beat = {
     ...beatBase,
+    narration: resolveStoryCue(
+      `beat-${beatIdx ?? 0}-narration`, data?.contentOverrides ?? [],
+    ) ?? "",
     title: contentText(`beat:${beatIdx ?? 0}:title`, beatBase.title),
     message: contentEnabled(`beat:${beatIdx ?? 0}:enabled`)
       ? contentText(`beat:${beatIdx ?? 0}:message`, beatBase.message)
@@ -1846,7 +2141,9 @@ export function App() {
   };
 
   const persistApproach = (step: number, reset = false, force = false) => {
+    if (benchSandboxRef.current) return;
     const progress = Math.round(step * 10) / 10;
+    setLiveApproachStep(reset ? 0 : progress);
     try {
       const existing = Number(window.localStorage.getItem("ily-approach-step") ?? 0);
       window.localStorage.setItem(
@@ -1881,20 +2178,23 @@ export function App() {
   };
 
   const finishIntro = () => {
+    if (benchSandboxRef.current) return;
     try { window.localStorage.removeItem("ily-approach-step"); } catch { /* ignore */ }
     if (data && !data.locked) {
       void api.saveApproachProgress({ step: 0, reset: true }).catch(() => undefined);
     }
     setIntroReplay(false);
+    setDevJump(null);
     setIntroDone(true);
   };
 
   const devLog = (text: string) => {
+    if (benchSandboxRef.current) return;
     if (data?.isOwner) void api.devLog({ text }).catch(() => undefined);
   };
 
-  const devJumpTo = (scene: string) => {
-    devLog(`Dev drawer scene jump: ${scene}`);
+  const devJumpTo = (scene: string, via = "Dev drawer") => {
+    devLog(`${via} scene jump: ${scene}`);
     const introScenes = [
       "circle", "orb", "room", "clear-heart", "mid-pitch", "laid-down", "ily", "explosion",
       "white", "really", "surgery-fade", "surgery-scalpel", "surgery-trace",
@@ -1910,6 +2210,7 @@ export function App() {
       "house-loop": 7, "lab": 8, "terrarium": 9,
     };
     if (scene in houseRooms) {
+      setDevJump(null);
       setIntroDone(true);
       setHouseDevRoom(houseRooms[scene]!);
       setStage("house");
@@ -1918,20 +2219,113 @@ export function App() {
     if (introScenes.includes(scene) || scene.startsWith("narration-")) {
       setIntroReplay(true);
       setIntroDone(false);
-      setDevJump({ scene, nonce: Date.now() });
+      // Counter nonce, not a timestamp: two jumps inside one
+      // millisecond must still retrigger the Intro effect.
+      setDevJump((prev) => ({ scene, nonce: (prev?.nonce ?? 0) + 1 }));
       return;
     }
+    setDevJump(null);
     setIntroDone(true);
     setOverlay(null);
     if (scene === "memories") { setOverlay("album"); return; }
     if (scene === "coupons") { setOverlay("coupons"); return; }
     if (scene === "finale") { setStage("endless"); return; }
+    if (scene === "rainforest") { setStage("rainforest"); return; }
+    if (scene === "wonderland" || scene === "volcano" ||
+        scene === "temple" || scene === "wormhole") {
+      setStage(scene); return;
+    }
     const loc = ({
       garden: "garden", lungs: "lungs", eyes: "kaleidoscope",
       stomach: "stomach", reef: "reef", house: "house", astral: "stars",
     } as Record<string, LocationId>)[scene];
     if (loc) { setVisitLoc(loc); setStage("visit"); }
   };
+
+  // FPS benchmark control (owner Dev only, via DevDrawer). The
+  // object is rebuilt each render; the runner captures it when
+  // Run is pressed, so end() below closes over the pre-run scene
+  // and restores exactly that. begin() snapshots every ily-*
+  // localStorage key; end() removes keys the run added and puts
+  // the rest back, so scene-internal local writes (approach step,
+  // Wonderland progress) never leak. Server persistence is
+  // suppressed at each call site via benchSandboxRef.
+  const fpsBench: FpsBenchControl = {
+    begin: () => {
+      const snapshot = new Map<string, string>();
+      try {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const key = window.localStorage.key(i);
+          if (key?.startsWith("ily-")) {
+            snapshot.set(key, window.localStorage.getItem(key) ?? "");
+          }
+        }
+      } catch { /* snapshot best-effort; server saves still suppressed */ }
+      benchLocalSnapshotRef.current = snapshot;
+      benchSandboxRef.current = true;
+      setBenchActive(true);
+      setDevOpen(false);
+    },
+    end: () => {
+      benchSandboxRef.current = false;
+      setBenchActive(false);
+      const snapshot = benchLocalSnapshotRef.current;
+      benchLocalSnapshotRef.current = null;
+      try {
+        if (snapshot) {
+          const added: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const key = window.localStorage.key(i);
+            if (key?.startsWith("ily-") && !snapshot.has(key)) {
+              added.push(key);
+            }
+          }
+          for (const key of added) window.localStorage.removeItem(key);
+          snapshot.forEach((value, key) =>
+            window.localStorage.setItem(key, value));
+        }
+      } catch { /* ignore */ }
+      if (approachSaveTimerRef.current) {
+        window.clearTimeout(approachSaveTimerRef.current);
+        approachSaveTimerRef.current = null;
+      }
+      // Force a fresh Wonderland instance at real progress if the
+      // restored scene is Wonderland itself. Clear any bench
+      // scene jump so a remounted Intro resumes persisted
+      // progress instead of re-entering the preview position.
+      setDevJump(null);
+      setBenchSceneNonce((nonce) => nonce + 1);
+      if (introDone) {
+        setIntroDone(true);
+        setStage(stage);
+        setOverlay(overlay);
+      } else {
+        // Remount the Intro so it resumes from the restored
+        // persisted progress (a dev preview position is not kept).
+        setIntroReplay(introReplay);
+        setIntroSession((session) => session + 1);
+        setIntroDone(false);
+        setOverlay(overlay);
+      }
+      setDevOpen(true);
+    },
+    jump: (scene) => {
+      if (scene === "wonderland") {
+        // Remount at progress 0 (benchActive initialProgress
+        // override below) so the load never completes mid-run.
+        setDevJump(null);
+        setBenchSceneNonce((nonce) => nonce + 1);
+        setIntroDone(true);
+        setOverlay(null);
+        setStage("wonderland");
+        return;
+      }
+      devJumpTo(scene);
+    },
+  };
+  // Runner lives here, not in the drawer: begin() closes the
+  // drawer and its content unmounts, which would kill the run.
+  const fpsBenchUi = useFpsBenchmark(fpsBench, soundOn);
 
   // Fixed medium Dev console: 30% left sidebar (70% tall) + full-width
   // 30% bottom drawer, so the scene zooms to fill the exact remaining
@@ -1944,6 +2338,28 @@ export function App() {
   const sceneScale = Math.min(availW / Math.max(1, viewport.w), availH / Math.max(1, viewport.h));
   const sceneTx = wrapPx.side + (availW - viewport.w * sceneScale) / 2;
   const sceneTy = (availH - viewport.h * sceneScale) / 2;
+  const worldCue: string | null = lampNarration ? "lava-lamp-found"
+    : !introDone ? null
+    : overlay === "explicit" ? "explicit-open"
+    : overlay === "album" ? "memories-open"
+    : overlay === "coupons" ? "coupons-open"
+    : overlay === "grow" ? "grow-open"
+    : overlay === "stars" ? "visit-stars"
+    : overlay === "journal" ? "journal-open"
+    : overlay === "endless-question" ? "endless-question-open"
+    : stage === "wonderland" ? `wonderland-${wonderlandSegment(wonderlandProgress).id}`
+    : stage === "volcano" ? "volcano-enter"
+    : stage === "temple" ? "temple-enter"
+    : stage === "wormhole" ? "wormhole-enter"
+    : stage === "rainforest" ? `rainforest-${rainforestSegment(rainforestProgress).id}`
+    : stage === "house" ? `house-room-${Math.min(9, Math.max(1, houseState.room))}`
+    : stage === "visit" ? `visit-${visitLoc}`
+    : stage === "message" ? "beat-message"
+    : stage === "questions" ? "beat-questions"
+    : stage === "finale" ? "finale-enter"
+    : stage === "endless" ? "endless-enter"
+    : null;
+  const worldCueInstance = `${worldCue ?? ""}:${beatIdx ?? 0}:${qIdx}:${houseState.room}:${overlay ?? ""}:${stage}:${visitLoc}`;
   const wrapScene = (content: ReactNode) => (
     <div className="fixed inset-0 overflow-hidden bg-[#050203]">
       <div
@@ -1951,15 +2367,49 @@ export function App() {
         data-content-rect={`${Math.round(sceneTx)},${Math.round(sceneTy)},${Math.round(viewport.w * sceneScale)}x${Math.round(viewport.h * sceneScale)}`}
         className="absolute left-0 top-0 h-[100dvh] w-[100vw] origin-top-left"
         style={{
+          // No transform transition: a viewport change (phone
+          // chrome showing/hiding on tap) must land instantly,
+          // not animate the whole scene like a flash.
           transform: `translate(${sceneTx}px, ${sceneTy}px) scale(${sceneScale})`,
-          transition: "transform 450ms cubic-bezier(.22,.9,.3,1)",
         }}
       >
         {content}
+        {data && upgradeState && (
+          <UpgradeChrome
+            state={upgradeState}
+            soundOn={soundOn}
+            lensDevDefault={lensDevDefault}
+            earning={lastEarning}
+            tapCount={tapCount}
+            pendingCreditHundredths={pendingCredit}
+            isOwner={data.isOwner}
+            onOpen={() => void flushShimmerCredit()}
+            onUnlock={unlockPrism}
+            onUnlockSkill={unlockFacetSkill}
+            onBuy={buyUpgrade}
+            onDevGrant={() => devUpgradeControl({ grant: 40 })}
+            onDevRefund={() => devUpgradeControl({ refundAll: true })}
+            onDevReset={() => devUpgradeControl({ reset: true })}
+            error={upgradeError}
+          />
+        )}
+        {data && lavaFound && (
+          <LavaLampChrome
+            heat={lavaHeat}
+            tiers={UPGRADE_BRANCH_IDS.reduce(
+              (a, id) => a + upgradeTiers[id], 0)}
+          />
+        )}
+        <StoryNarration
+          cueId={worldCue}
+          instanceKey={worldCueInstance}
+          overrides={data?.contentOverrides ?? []}
+        />
         {restartChrome}
         <TapComboLine engine={tapCombo.engine} reducedMotion={devParams.reducedMotion} />
       </div>
       {devChrome}
+      <DemoDrawer />
     </div>
   );
 
@@ -1967,6 +2417,62 @@ export function App() {
     <>
     {devParams.showHitboxes && (
       <style>{"button{outline:1px dashed rgba(255,46,136,.75)!important;outline-offset:-1px}"}</style>
+    )}
+    {/* Owner-only rail (devChrome itself is owner-gated, and
+        resetWorld re-checks ctx.viewer.isOwner server-side). */}
+    {!screenshotMode && data?.isOwner && (
+      <div
+        data-tap-combo="exclude"
+        aria-label="Dev sidebar shortcuts"
+        className="fixed left-0 z-[74] flex w-9 flex-col gap-1.5"
+        style={{ top: "calc(50dvh - 4rem)", transform: "translateY(-100%)" }}
+      >
+        <button
+          type="button"
+          aria-label="Instant full reset"
+          title="Instant full reset — clears everything and restarts from the red dot, no confirm"
+          disabled={restartBusy}
+          onClick={() => void resetAndRestart()}
+          className="flex h-11 w-9 flex-col items-center justify-center rounded-r-xl border-2 border-l-0 border-red-400/80 bg-black/90 text-red-300 shadow-[0_0_14px_rgba(255,46,90,0.4)] transition active:scale-95 disabled:opacity-50"
+        >
+          <span aria-hidden="true" className="text-base font-black leading-none">
+            {restartBusy ? "…" : "↻"}
+          </span>
+          <span aria-hidden="true" className="text-[8px] font-black uppercase leading-tight tracking-wide">
+            reset
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="Display target rings"
+          title="Display target rings"
+          aria-pressed={devParams.showTargetRings}
+          onClick={() => setDevParams((prev) => ({ ...prev, showTargetRings: !prev.showTargetRings }))}
+          className={`flex h-11 w-9 flex-col items-center justify-center rounded-r-xl border-2 border-l-0 shadow-[0_0_14px_rgba(255,46,136,0.45)] transition active:scale-95 ${
+            devParams.showTargetRings
+              ? "border-[#ff2e88] bg-[#ff2e88] text-white"
+              : "border-pink-400 bg-black/90 text-pink-300"
+          }`}
+        >
+          <span aria-hidden="true" className="text-base font-black leading-none">◎</span>
+          <span aria-hidden="true" className="text-[8px] font-black uppercase leading-tight tracking-wide">
+            rings
+          </span>
+        </button>
+        <div
+          role="status"
+          aria-label={`Frame rate ${devFps} frames per second`}
+          title="Frames per second"
+          className="flex h-11 w-9 flex-col items-center justify-center rounded-r-xl border-2 border-l-0 border-pink-400/70 bg-black/90 text-pink-200 shadow-[0_0_14px_rgba(255,46,136,0.35)]"
+        >
+          <span aria-hidden="true" className="text-sm font-black leading-none tabular-nums">
+            {devFps}
+          </span>
+          <span aria-hidden="true" className="text-[8px] font-black uppercase leading-tight tracking-wide">
+            fps
+          </span>
+        </div>
+      </div>
     )}
     <DevDrawer
       open={devOpen}
@@ -1999,25 +2505,10 @@ export function App() {
       screenshotMode={screenshotMode}
       setScreenshotMode={setScreenshotMode}
       tapCombo={tapCombo.api}
+      fpsBenchUi={fpsBenchUi}
     />
+    <FpsBenchHud ui={fpsBenchUi} />
     <SyncDrawer />
-    <NavigationDrawer
-      discovered={data.discovered}
-      beat={data.beat}
-      finale={data.finale}
-      introDone={introDone}
-      locationLabel={location}
-      approachStep={data.approachStep}
-      astralStep={data.astralJourney.step}
-      checkpoint={data.astralJourney.checkpoint}
-      houseRoom={data.houseJourney.room}
-      houseCompleted={data.houseJourney.completed}
-      progressionScenes={data.progressionScenes}
-      progressionRoutes={data.progressionRoutes}
-      onJump={devJumpTo}
-      refresh={refresh}
-      setNotice={setNotice}
-    />
     </>
   ) : null;
 
@@ -2028,18 +2519,40 @@ export function App() {
   // progress (Riss and Dayne), while resetting everything is
   // owner-only and needs a second, explicit confirm.
   const restartOpening = () => {
+    setLiveApproachStep(0);
     setRestartOpen(false);
     setRestartResetArmed(false);
     setRestartError("");
     setOverlay(null);
     setTooltip(null);
     setConnectorQueue(null);
+    // A remounted Intro must start at the red dot, not
+    // re-enter a stale dev/Astral preview jump.
+    setDevJump(null);
     setIntroReplay(true);
     setIntroSession((session) => session + 1);
     setIntroDone(false);
   };
 
+  // Astral button (Dayne, owner only): straight to the start
+  // of the astral journey (step 0) from anywhere — Wonderland
+  // included — without digging through Dev. It rides the dev
+  // preview jump, so it never persists over the saved journey:
+  // astral progress, fork and checkpoint are untouched, and
+  // Restart → Return to checkpoint still resumes the real one.
+  const goToAstralStart = () => {
+    if (benchActive || restartBusy) return;
+    setRestartOpen(false);
+    setRestartResetArmed(false);
+    setRestartError("");
+    setOverlay(null);
+    setTooltip(null);
+    setConnectorQueue(null);
+    devJumpTo("astral", "Astral button");
+  };
+
   const resetAndRestart = async () => {
+    if (restartBusy) return;
     setRestartBusy(true);
     setRestartError("");
     try {
@@ -2050,7 +2563,13 @@ export function App() {
         window.localStorage.removeItem("ily-astral-nav");
         window.localStorage.removeItem("ily-checkpoint");
         window.localStorage.removeItem("ily-house-journey");
+        window.localStorage.removeItem("ily-rainforest-progress");
+        window.localStorage.removeItem("ily-wonderland-progress");
+        window.localStorage.removeItem("ily-lava-lamp-found");
+        window.localStorage.removeItem("ily-lava-heat");
       } catch { /* ignore */ }
+      setLavaFound(false);
+      setLavaHeat(0);
       await refresh();
       await journal.refetch().catch(() => undefined);
       setBeatIdx(0);
@@ -2060,25 +2579,58 @@ export function App() {
       setNotice("Restarted. A fresh heart-seed is beating.");
       restartOpening();
     } catch (e) {
-      setRestartError(e instanceof Error ? e.message : "Could not restart. Try again.");
+      const message = e instanceof Error ? e.message : "Could not restart. Try again.";
+      setRestartError(message);
+      setNotice(message);
     } finally {
       setRestartBusy(false);
     }
   };
 
+  // At progress 0 (fresh dot, nothing to restart, no
+  // checkpoint to return to) Restart recedes: same 44px tap
+  // target and dialog, but quiet — no pill, border or glow —
+  // so the tiny-dot opening stays the only bright thing.
+  // It returns to full emphasis with the first progress.
+  const approachProgressNow =
+    liveApproachStep ?? data?.approachStep ?? 0;
+  const restartQuiet = !introDone && !introReplay && !checkpoint &&
+    approachProgressNow <= 0;
   const restartChrome = (
     <>
-      <button
-        type="button"
-        data-tap-combo="exclude"
-        aria-label="Restart"
-        aria-haspopup="dialog"
-        onClick={() => { setRestartError(""); setRestartResetArmed(false); setRestartOpen(true); }}
-        className="fixed bottom-safe-offset-4 right-3 z-[70] mb-12 flex h-11 items-center gap-1.5 rounded-full border border-pink-300/50 bg-black/70 px-4 font-display text-sm font-bold text-pink-50 shadow-[0_0_18px_rgba(255,46,136,0.35)] backdrop-blur transition active:scale-95"
-      >
-        <span aria-hidden="true" className="text-base leading-none text-[#ff2e88]">↻</span>
-        Restart
-      </button>
+      <div className="fixed bottom-safe-offset-4 right-3 z-[70] mb-12 flex items-center gap-2">
+        {data?.isOwner && !screenshotMode && (
+          <button
+            type="button"
+            data-tap-combo="exclude"
+            aria-label="Go to the start of Astral"
+            title="Start of Astral (step 0) — preview only, saved journey untouched"
+            data-astral-start-button="true"
+            disabled={benchActive || restartBusy}
+            onClick={goToAstralStart}
+            className="flex h-11 items-center gap-1.5 rounded-full border border-violet-300/50 bg-black/70 px-4 font-display text-sm font-bold text-violet-50 shadow-[0_0_18px_rgba(167,139,250,0.4)] backdrop-blur transition active:scale-95 disabled:opacity-50"
+          >
+            <span aria-hidden="true" className="text-base leading-none text-violet-300">✦</span>
+            Astral
+          </button>
+        )}
+        <button
+          type="button"
+          data-tap-combo="exclude"
+          aria-label="Restart"
+          aria-haspopup="dialog"
+          data-restart-emphasis={restartQuiet ? "quiet" : "full"}
+          onClick={() => { setRestartError(""); setRestartResetArmed(false); setRestartOpen(true); }}
+          className={`flex h-11 items-center gap-1.5 rounded-full border px-4 font-display text-sm font-bold backdrop-blur transition active:scale-95 ${
+            restartQuiet
+              ? "border-transparent bg-transparent text-pink-200/45 opacity-60 shadow-none hover:opacity-100 focus-visible:opacity-100"
+              : "border-pink-300/50 bg-black/70 text-pink-50 shadow-[0_0_18px_rgba(255,46,136,0.35)]"
+          }`}
+        >
+          <span aria-hidden="true" className={`text-base leading-none ${restartQuiet ? "text-pink-200/45" : "text-[#ff2e88]"}`}>↻</span>
+          Restart
+        </button>
+      </div>
 
       {restartOpen && (
         <div
@@ -2115,6 +2667,7 @@ export function App() {
                 disabled={restartBusy}
                 onClick={() => {
                   setRestartOpen(false);
+                  setDevJump(null);
                   setIntroReplay(false);
                   setIntroSession((session) => session + 1);
                   setIntroDone(false);
@@ -2201,6 +2754,51 @@ export function App() {
     </>
   );
 
+  if (!data) {
+    if (state.isError) {
+      return (
+        <div className="fixed inset-0 flex items-center justify-center bg-[#050203] px-6">
+          <div
+            role="alert"
+            className="ily-rise w-full max-w-sm rounded-3xl border border-pink-300/30 bg-[#0d040c]/95 p-6 text-center text-pink-50"
+          >
+            <p aria-hidden="true" className="text-3xl leading-none text-[#ff2e88]">♥</p>
+            <h1 className="mt-3 font-display text-xl font-bold">
+              Your place in the story didn't load
+            </h1>
+            <p className="mt-2 text-sm font-medium text-pink-100/85">
+              Nothing is lost — your progress is saved, it just
+              couldn't be reached just now.
+              {state.error instanceof Error && state.error.message
+                ? ` (${state.error.message})` : ""}
+            </p>
+            <button
+              type="button"
+              disabled={state.isFetching}
+              onClick={() => void state.refetch()}
+              className="mt-4 w-full rounded-full bg-[#ff2e88] px-5 py-3 font-display font-bold text-white transition active:scale-95 disabled:opacity-60"
+            >
+              {state.isFetching ? "Trying again…" : "Try again"}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    // Still loading: the tiny dot alone, rather than a
+    // progress-0 opening that would misstate saved progress.
+    return (
+      <div className="fixed inset-0 flex items-center justify-center bg-[#050203]">
+        <span
+          aria-hidden="true"
+          className="ily-beat block h-2 w-2 rounded-full bg-[#ff2e88]"
+        />
+        <span role="status" className="sr-only">
+          Loading your place in the story…
+        </span>
+      </div>
+    );
+  }
+
   if (!introDone) {
     return wrapScene(
       <Intro
@@ -2210,11 +2808,13 @@ export function App() {
         onDone={finishIntro}
         onSkip={() => {
           setIntroReplay(false);
+          setDevJump(null);
           setIntroDone(true);
         }}
         persistedStep={data?.approachStep ?? 0}
         persistedAstral={data && !data.locked ? {
           step: data.astralJourney.step,
+          progress: data.astralJourney.progress,
           fork: data.astralJourney.fork === "rose" || data.astralJourney.fork === "pearl"
             ? data.astralJourney.fork : null,
           attempts: data.astralJourney.attempts,
@@ -2224,13 +2824,16 @@ export function App() {
         } : null}
         checkpoint={checkpoint}
         onCheckpoint={() => {
+          if (benchSandboxRef.current) return;
           if (data && !data.locked) void api.saveCheckpoint({}).then(refresh).catch(() => undefined);
         }}
         replay={introReplay}
         onAstralProgress={(journey) => {
+          if (benchSandboxRef.current) return;
           if (data && !data.locked) {
             void api.saveAstralJourney({
-              step: journey.step, fork: journey.fork ?? "",
+              step: journey.step, progress: journey.progress ?? journey.step,
+              fork: journey.fork ?? "",
               attempts: journey.attempts, reward: journey.reward,
               revisited: journey.revisited,
             }).catch(() => undefined);
@@ -2238,7 +2841,13 @@ export function App() {
         }}
         onApproachProgress={persistApproach}
         onApproachTap={() => tapCombo.api.press()}
+        getComboSnapshot={() => tapCombo.api.getSnapshot()}
+        onRippleHold={(durationSec) => tapCombo.api.beginRippleHold(durationSec)}
         onApproachTelemetry={setApproachTelemetry}
+        upgradeTiers={upgradeTiers}
+        storyOverrides={data?.contentOverrides ?? []}
+        onShimmerCredit={earnShimmerCredit}
+        onEarning={handleEarning}
         devParams={devParams}
         devJump={devJump}
         onDevState={setDevStateText}
@@ -2543,7 +3152,9 @@ export function App() {
                 {LOCATIONS.find((l) => l.id === beat.location)?.name} · {beat.tone}
               </p>
               <h1 className={`font-display text-center text-3xl font-extrabold sm:text-4xl ${darkScene ? "text-pink-50" : "text-white"}`}>{beat.title}</h1>
-              <p className={`max-w-md text-center font-medium ${darkScene ? "text-pink-100" : "text-pink-100"}`}>{beat.narration}</p>
+              {beat.narration && (
+                <p data-story-cue={`beat-${beatIdx ?? 0}-narration`} className="max-w-md text-center font-medium text-pink-100">{beat.narration}</p>
+              )}
               <p className={`rounded-full px-4 py-1.5 text-center text-sm font-bold ${darkScene ? "bg-white/12 text-pink-50" : "bg-white/[0.05] text-pink-200"}`}>{beat.instruction}</p>
               {data.locked && (
                 <p role="status" className="max-w-sm rounded-3xl bg-[#2a0a2e]/85 px-4 py-2 text-center text-sm font-semibold text-pink-50">
@@ -2586,11 +3197,141 @@ export function App() {
               }}
               onComplete={() => {
                 setHouseDevRoom(null);
-                setNotice("Through the terrarium rainforest, into the garden. 💗");
-                setStage("puzzle");
+                if (rainforestProgress < RAINFOREST_TOTAL) {
+                  setNotice("Out of the house. Into the rain. Follow the firefly. 💗");
+                  setStage("rainforest");
+                } else {
+                  setNotice("Through the terrarium rainforest, into the garden. 💗");
+                  setStage("puzzle");
+                }
                 void refresh();
               }}
             />
+          )}
+
+          {stage === "rainforest" && (
+            <Rainforest
+              initialProgress={rainforestProgress}
+              upgradeTiers={upgradeTiers}
+              showRings={devParams.showTargetRings}
+              reducedMotion={devParams.reducedMotion}
+              onComboPress={() => tapCombo.api.press()}
+              getComboSnapshot={() => tapCombo.api.getSnapshot()}
+              onRippleHold={(durationSec) => tapCombo.api.beginRippleHold(durationSec)}
+              onShimmerCredit={earnShimmerCredit}
+              onEarning={handleEarning}
+              onProgress={(next) => {
+                if (benchSandboxRef.current) return;
+                setRainforestProgress(next);
+                if (data && !data.locked) {
+                  void api.saveRainforest({ progress: next }).catch(() => undefined);
+                }
+              }}
+              onComplete={() => {
+                if (benchSandboxRef.current) return;
+                if (wonderlandProgress < WONDERLAND_TOTAL &&
+                    volcanoProgress === 0) {
+                  setNotice("The clearing tilts: down the rabbit hole into Wonderland. 🐇💗");
+                  setStage("wonderland");
+                } else if (volcanoProgress < 90) {
+                  setNotice("The clearing shrinks: Caldera Minima, a microscopic volcano world. 💗");
+                  setStage("volcano");
+                } else if (templeProgress < 90) {
+                  setStage("temple");
+                } else {
+                  setStage("wormhole");
+                }
+                void refresh();
+              }}
+            />
+          )}
+
+          {(stage === "wonderland" || stage === "volcano" ||
+            stage === "temple") && (
+            <Rainforest
+              key={`${stage}-${benchSceneNonce}`}
+              theme={stage}
+              initialProgress={benchActive && stage === "wonderland"
+                ? 0
+                : stage === "wonderland"
+                  ? wonderlandProgress
+                  : stage === "volcano" ? volcanoProgress : templeProgress}
+              upgradeTiers={upgradeTiers}
+              showRings={devParams.showTargetRings}
+              reducedMotion={devParams.reducedMotion}
+              onComboPress={() => tapCombo.api.press()}
+              getComboSnapshot={() => tapCombo.api.getSnapshot()}
+              onRippleHold={(durationSec) => tapCombo.api.beginRippleHold(durationSec)}
+              onShimmerCredit={earnShimmerCredit}
+              onEarning={handleEarning}
+              lampFound={lavaFound}
+              lampHeat={lavaHeat}
+              onLampTap={(award) => {
+                if (benchSandboxRef.current) return;
+                const next = lavaHeatAfterTap(lavaHeatRef.current, award);
+                lavaHeatRef.current = next;
+                setLavaHeat(next);
+                try { window.localStorage.setItem("ily-lava-heat", String(next)); } catch { /* ignore */ }
+              }}
+              onProgress={(next) => {
+                if (benchSandboxRef.current) return;
+                if (stage === "wonderland") setWonderlandProgress(next);
+                else if (stage === "volcano") setVolcanoProgress(next);
+                else setTempleProgress(next);
+                if (data && !data.locked) {
+                  void api.saveChainStage({
+                    stage, progress: next,
+                    lavaLampFound: lavaFound, lavaHeat: lavaHeatRef.current,
+                  }).catch(() => undefined);
+                }
+              }}
+              onComplete={() => {
+                if (benchSandboxRef.current) return;
+                if (stage === "wonderland") {
+                  setNotice("The grin fades: Caldera Minima, a microscopic volcano world. 💗");
+                  setStage("volcano");
+                } else if (stage === "volcano") {
+                  setNotice("Beyond the caldera: The Tiny Temple. 💗");
+                  setStage("temple");
+                } else {
+                  setNotice("The sanctum opens: a wormhole, back into space. 💗");
+                  setStage("wormhole");
+                }
+                void refresh();
+              }}
+            />
+          )}
+
+          {stage === "wormhole" && (
+            <div className="relative flex h-[100dvh] w-full items-center justify-center overflow-hidden bg-[#030108]">
+              <button
+                type="button"
+                data-tap-combo="exclude"
+                aria-label="Tap the wormhole to return to space"
+                data-wormhole="ready"
+                onClick={() => {
+                  tapCombo.api.press();
+                  if (data && !data.locked) {
+                    void api.saveChainStage({ stage: "wormhole", progress: 0 })
+                      .catch(() => undefined);
+                  }
+                  setNotice("Through the wormhole, back into space — and home to the garden. 💗");
+                  setVisitLoc("stars");
+                  setStage("visit");
+                  void refresh();
+                }}
+                className="ily-spin-slow h-64 w-64 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-pink-300/70"
+                style={{
+                  background: "conic-gradient(from 0deg,#ff2e88,#7c3aed,#06b6d4,#ffd166,#ff2e88)",
+                  WebkitMaskImage: "radial-gradient(circle,transparent 34%,black 62%)",
+                  maskImage: "radial-gradient(circle,transparent 34%,black 62%)",
+                  filter: "drop-shadow(0 0 34px rgba(255,46,136,0.75))",
+                }}
+              />
+              <p role="status" className="pointer-events-none absolute inset-x-0 bottom-[10%] text-center text-xs font-semibold tracking-[0.3em] text-pink-100/80">
+                the wormhole · back into space
+              </p>
+            </div>
           )}
 
           {stage === "message" && (

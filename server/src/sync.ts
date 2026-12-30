@@ -38,13 +38,89 @@ export const DEV_REPO = {
    pub, D = dev. The dev core bumps on EVERY dev commit (patch
    fixes, minor features, major breaking); the pub core only moves
    when a pub snapshot is published. ILY was at v19 when the drawer
-   landed, so pub core is 0.19.0, the drawer was dev 0.19.1, and
-   dark-room dynamics + the Navigation drawer are dev 0.19.2.
+   landed, so pub core is 0.19.0, the drawer was dev 0.19.1,
+   dark-room dynamics + the Navigation drawer are dev 0.19.2, and
+   target-ring toggle/solid ripples + NAV-in-Dev + Atlas-bound
+   authoring removal are dev 0.19.3, the opening-narration
+   message redistribution (6 / 6 / 9) is dev 0.19.4, and
+   ripples bouncing off the invisible target rings is dev
+   0.19.5, slower ripples with bigger ring holes is dev
+   0.19.6, slower/fainter/thinner crowd-coloured ripples is
+   dev 0.19.7, crumpled faceted shimmers + 10× slower ripples
+   is dev 0.19.8, and smaller/fainter/fewer shimmers spreading
+   to the full width at the very top, room rotation removed
+   (standard cube room in the distance), and evenly spaced
+   target rings with rebalanced awards + 50/50 solid/gaps is
+   dev 0.19.9, and half the rings spaced out to the largest
+   ring with a 2.5% gap every 7.5% of circumference plus the DEV/SYNC
+   sidebar FPS readout, rings toggle and instant full reset
+   is dev 0.19.10, and streak-merged ripples (taps within
+   350ms combine into one ripple held at minimum radius,
+   charging thickness/colour/brightness/speed, wearing the
+   border combo bar's colour with a tether streak to the
+   border) is dev 0.19.11, and unlinked ripples (bar-height
+   hold window timed by a shimmer travelling the bar from its
+   highest filled point to the bottom centre, speed effect
+   lowered to ×1.5, frozen satellite ripples collecting every
+   20 combo up to 5) plus astral space FX (stardust bursts,
+   orbital rings, comets, cosmic dust, pulsar beams) is dev
+   0.19.12, and flowing shimmers (shared current, streamed
+   tap ejection) plus higher fps (allocation-free rendering,
+   no shadowBlur in hot paths, adaptive resolution, explosion
+   shader uncapped) is dev 0.19.13, and per-streak satellite
+   collection (fresh ripple/astral streak starts with no extra
+   rings, collecting one per 20 streak taps) plus the
+   double-speed iridescent release-shimmer drop (two passes per
+   hold, brighter glow, rainbow sheen line, cheaper bar canvas)
+   plus the longer bouncy red-dot sequence (340 total, orb-sized
+   dot roaming the bottom half, rainbow ripples, second dot
+   from a centre pixel, messages spaced over the extra taps)
+   is dev 0.19.14, and shimmers moving 4× as fast (all
+   translational speeds quadrupled, same paths/spread landing
+   in a quarter of the time; release-shimmer drop two → eight
+   passes per hold) plus the bouncing orb smaller,
+   minimalist (flat disc, no gloss/glow/chevrons/heart),
+   faster and jumping erratically is dev 0.19.15, and the
+   first dot starting smaller/red, pinking slowly and growing
+   half as much/half as fast is dev 0.19.16, and all four
+   dark-room systems affecting approach progress (bounce
+   +8%, border bar +1%/16 units to +10%, frozen +2% each to
+   +10%, charge +1% per 2 above 1 to +8%; base awards scaled
+   0.81, hundredths storage) is dev 0.19.17. Shimmer
+   upgrades + every-stage narration + astral/dark-room
+   tapper merge with sign stacking + rainforest tapper
+   after the Kafka house is dev 0.19.18. Lil' Lava Lamp as
+   Caldera Minima's stage item (heat/blobs/light) is dev
+   0.19.19. Soft-cap scaling (uncapped bounce/bar/frozen,
+   diminishing charge, streak milestones, base ~15% down)
+   + no tap screen-flash + proximity-scaled ball bounce is
+   dev 0.19.20. Soft ceilings +200/+100% roaming/late zero
+   upgrades, +300/+200% max Prism (exponential saturation,
+   base 0.60×, Shimmer 1.50 bonus-progress each) + catch
+   and throw the roaming ball at the other dot is dev
+   0.19.21. Smaller slower initial dot (0.9px, pops out at
+   progress 14, full ~96) + ball perspective + three hoops
+   as the throw target (lit 2.70 / unlit 1.80 / dot 1.80) +
+   Prism hidden behind a rainbow sparkle, shown as a prism
+   talent tree, is dev 0.19.22. Ball as bonus extra (tap the
+   unlocked ball 10 times, two big hoops rotate in from off
+   screen at ~47% width each, throw through both — each glows
+   and disappears — ball gone 20s, repeat 20% smaller; flat
+   +0.25/hoop, no Shimmer, dot tapping stays the earner),
+   Prism renamed just Prism with the Lens centre upgrade
+   (next-only tree until fitted, then lens icon/gold border,
+   full tree + earning values), and Wonderland psychedelic
+   tapper (90) between Terrarium and Caldera, is dev 0.19.23.
+   No approach instruction text (glowing orbit dot stepping
+   10% of a circle per counted ball tap, hoops at the very
+   top, thrown ball shrinking and slowing with perspective),
+   streak only through the Lens, and the Lens on by default
+   for the owner during development, is dev 0.19.24.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.1";
-const DEV_VERSION_CORE = "0.19.2";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.23";
+const DEV_VERSION_CORE = "0.19.24";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =
