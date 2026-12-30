@@ -1,6 +1,7 @@
 import { defineAction, z, type Ctx } from "@hatch/space-sdk";
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import * as schema from "./schema";
+import { validateStageDone, validateConfirm } from "./syncEvidence";
 
 /* ---------------- SYNC drawer (multi-stage sync via GitHub) ----------------
    The 🏗️/Agentacles pattern, retargeted for ILY (Dayne, 2026-12-29):
@@ -684,6 +685,11 @@ export const syncActions = {
       if (!row) return { ok: false, run: null };
       const now = new Date();
       const stages = parseSyncStages(row) ?? freshSyncStages();
+      // Evidence binding: a `done` report without stage evidence (exact
+      // full SHA for push/verify, matching SHAs, clean scan) is rejected
+      // and leaves the run + token untouched — never recorded as proof.
+      const advanceError = validateStageDone(args.stage, args.status, args, stages);
+      if (advanceError) return { ok: false, run: syncRunOut(row) };
       const stage = stages.find((s) => s.key === args.stage);
       if (stage) {
         stage.status = args.status;
@@ -763,6 +769,11 @@ export const syncActions = {
       const now = new Date();
       const stages = parseSyncStages(row) ?? freshSyncStages();
       const flags = parseSyncFlags(row);
+      // A synced confirmation without SHA-bound scan/push/verify evidence
+      // is rejected; the token is NOT burned, so a corrected report can
+      // still land. Honest synced=false is always accepted.
+      const confirmError = validateConfirm(args, stages, flags, row.pushedSha);
+      if (confirmError) return { ok: false, run: syncRunOut(row) };
       const applyBoolean = (
         key: SyncStageKey,
         value: boolean | undefined,

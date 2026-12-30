@@ -3,31 +3,22 @@ import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { SEED_PHOTOS } from "./photos-data";
 import { syncActions } from "./sync";
+import { parseList, parseListStrict } from "./parseList";
+import { viewerIsOwner, viewerIsRissOrOwner, type ViewerLike } from "./auth";
+import { BEAT_FRAGMENTS, mergeProgressClaim } from "./progression";
 
 const okResponse = z.object({ ok: z.literal(true) });
 
 function isOwner(ctx: Ctx): boolean {
-  return ctx.viewer?.isOwner === true;
+  return viewerIsOwner(ctx.viewer as ViewerLike);
 }
 
 // Riss (Ann Anne), the intended recipient, by her verified connection id.
 const RISS_MUSE_ID = ""; // Redacted in the public source snapshot; set in the live Space only.
-
-type ViewerLike = {
-  isOwner?: boolean; source?: string; museId?: string;
-  onBehalfOf?: { museId?: string } | null;
-} | null | undefined;
-
-function viewerIsRissOrOwner(v: ViewerLike): boolean {
-  if (!v) return false;
-  if (v.isOwner === true) return true;
-  if (v.source === "peer") return v.museId === RISS_MUSE_ID;
-  if (v.source === "local") return v.onBehalfOf?.museId === RISS_MUSE_ID;
-  return false;
-}
+// Empty id authorizes nobody (auth.ts) — the redacted snapshot fails closed.
 
 function isRissOrOwner(ctx: Ctx): boolean {
-  return viewerIsRissOrOwner(ctx.viewer as ViewerLike);
+  return viewerIsRissOrOwner(ctx.viewer as ViewerLike, RISS_MUSE_ID);
 }
 
 function requireRissOrOwner(ctx: Ctx) {
@@ -35,16 +26,6 @@ function requireRissOrOwner(ctx: Ctx) {
     throw new Error("This garden grows only for Riss and Dayne.");
   }
 }
-
-// Server-side journey map: progress can only ever claim fragments and
-// places from beats actually reached, one beat at a time.
-const BEAT_FRAGMENTS: string[][] = [
-  ["p0-0", "p0-1"], ["p1-0", "p2-0"], ["p0-2", "p1-1", "p2-1"],
-  ["p0-3", "p4-0"], ["p3-0", "p3-1", "p5-0"], ["p4-1", "p1-2"],
-  ["p2-2", "p1-3"], ["p2-3", "p4-2", "p3-2"], ["p3-3", "p5-1", "p6-0"],
-  ["p4-3", "p5-2", "p6-1"], ["p5-3", "p6-2", "p6-3"],
-];
-const BEAT_LOCATIONS = ["seed", "garden", "garden", "reef", "kaleidoscope", "house", "garden", "stars", "kaleidoscope", "reef", "stars"];
 
 /**
  * One-time move of Dayne's seven supplied photos into blob storage.
@@ -77,14 +58,6 @@ async function ensureProgress(ctx: Ctx) {
   return row;
 }
 
-function parseList(raw: string): string[] {
-  try {
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
 
 // Approach progress is fractional (0.1 / 0.5 / 1 / 2 / 3 awards) and
 // stored in progress.approach_step as integer tenths. Migration 0007
@@ -176,7 +149,7 @@ export const Actions = {
         url: row.slot >= 5 || !isRissOrOwner(ctx) ? "" : row.blobKey ? await ctx.blobs.getUrl(row.blobKey).catch(() => "") : "",
       })));
       return {
-        beat: p.beat, discovered: parseList(p.discovered), fragments: parseList(p.fragments),
+        beat: p.beat, discovered: parseListStrict(p.discovered, "progress.discovered"), fragments: parseListStrict(p.fragments, "progress.fragments"),
         finale: p.finale === 1, growth: p.growth,
         approachStep: approachProgressFromTenths(p.approachStep),
         isOwner: isOwner(ctx), locked: false,
@@ -249,17 +222,17 @@ export const Actions = {
       const db = ctx.db<typeof schema>();
       await ensurePhotos(ctx);
       const p = await ensureProgress(ctx);
-      if (args.beat > p.beat + 1) throw new Error("The garden grows one bloom at a time.");
-      const reachable = Math.min(args.beat, BEAT_FRAGMENTS.length - 1);
-      const allowedFragments = new Set(BEAT_FRAGMENTS.slice(0, reachable + 1).flat());
-      const allowedLocations = new Set(BEAT_LOCATIONS.slice(0, reachable + 1));
-      const fragments = [...new Set([...parseList(p.fragments), ...args.fragments.filter((f) => allowedFragments.has(f))])];
-      const discovered = [...new Set([...parseList(p.discovered), ...args.discovered.filter((d) => allowedLocations.has(d))])];
+      // Strict parse: corrupt stored progress fails loudly here and the
+      // original value is preserved (never overwritten with false-empty).
+      const merged = mergeProgressClaim(
+        { beat: p.beat, discovered: parseListStrict(p.discovered, "progress.discovered"),
+          fragments: parseListStrict(p.fragments, "progress.fragments"), finale: p.finale === 1 },
+        args);
       await db.update(schema.progress).set({
-        beat: Math.max(p.beat, args.beat),
-        discovered: JSON.stringify(discovered),
-        fragments: JSON.stringify(fragments),
-        finale: (args.finale && args.beat >= 11) || p.finale === 1 ? 1 : 0,
+        beat: merged.beat,
+        discovered: JSON.stringify(merged.discovered),
+        fragments: JSON.stringify(merged.fragments),
+        finale: merged.finale ? 1 : 0,
         growth: p.growth + 1,
         updatedAt: new Date(),
       }).where(eq(schema.progress.id, 1));
@@ -616,16 +589,20 @@ export const Actions = {
       const check = (name: string, pass: boolean, detail: string) => results.push({ name, pass, detail });
       check("Owner identity recognised", isOwner(ctx), "ctx.viewer.isOwner === true for this session.");
       check("Riss peer identity admitted",
-        viewerIsRissOrOwner({ source: "peer", museId: RISS_MUSE_ID }),
+        viewerIsRissOrOwner({ source: "peer", museId: RISS_MUSE_ID }, RISS_MUSE_ID),
         "Verified Riss museId passes the Riss-or-owner gate.");
       check("Stranger peer rejected",
-        !viewerIsRissOrOwner({ source: "peer", museId: "muse-stranger" }),
+        !viewerIsRissOrOwner({ source: "peer", museId: "muse-stranger" }, RISS_MUSE_ID),
         "Unknown peer museId fails the gate; getState returns locked with no rows.");
       check("Signed-out guest rejected",
-        !viewerIsRissOrOwner(null) && !viewerIsRissOrOwner({ source: "guest" }),
+        !viewerIsRissOrOwner(null, RISS_MUSE_ID) && !viewerIsRissOrOwner({ source: "guest" }, RISS_MUSE_ID),
         "Null/guest viewer fails the gate.");
+      check("Empty-id spoof rejected",
+        !viewerIsRissOrOwner({ source: "peer", museId: "" }, "") &&
+        !viewerIsRissOrOwner({ source: "local", onBehalfOf: { museId: "" } }, ""),
+        "An unconfigured/redacted authorized id matches nobody, including an empty museId.");
       check("Non-owner dev actions rejected",
-        !viewerIsRissOrOwner({ source: "peer", museId: RISS_MUSE_ID }) === false &&
+        !viewerIsRissOrOwner({ source: "peer", museId: RISS_MUSE_ID }, RISS_MUSE_ID) === false &&
         ({ isOwner: false } as ViewerLike)?.isOwner !== true,
         "Every dev* action checks isOwner(ctx) first; Riss passes the garden gate but not the owner gate.");
       const ph = await db.select().from(schema.photos).orderBy(asc(schema.photos.slot));

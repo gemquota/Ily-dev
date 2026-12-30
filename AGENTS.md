@@ -21,3 +21,11 @@ This artifact's data lives in `~/workspace/ts-spaces/<slug>/app.db`, managed by
 the app. If you are the main agent, follow your own Artifacts instructions for
 reading and changing a web artifact's records. Do not run sqlite or scripts
 against `~/workspace/ts-spaces/<slug>/app.db`.
+
+## Standalone validation
+
+`bun test server/src/` runs the pure-module suites (auth, progression,
+sync evidence, parseList, migrations) without the Space SDK. Typecheck
+(`bun run typecheck`) and build require the SDK tarball provisioned by
+the spaces runtime; do not substitute a guessed SDK version, and do not
+treat a standalone test pass as a published-artifact verification.
