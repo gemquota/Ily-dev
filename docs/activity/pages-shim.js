@@ -8,7 +8,7 @@
 // private/not-published notice, and Combined counts public Pages
 // data only, labelled as such (its private dashboard query is
 // disabled). No recipient identity,
-// photos, answers or private dashboard data is embedded,
+// photos, answers/responses or private dashboard data is embedded,
 // fetched or shown. The fetch intercept below is a backstop:
 // any stray action call gets an empty dashboard, never real
 // data. Writes persist nothing.
@@ -27,6 +27,7 @@
     activityByDay: [],
     timeline: [],
     progressHistory: [],
+    responses: [],
   };
   const orig = window.fetch ? window.fetch.bind(window) : null;
   window.fetch = async function (input, init) {
