@@ -1,5 +1,5 @@
 {
-  "description": "A minimal procedural love letter for Riss: a red dot in a dark room becomes a beating heart, ILY, an anatomical heart in surgery, the astral star map and a tiny planet house \u2014 opening into the nested garden/reef/kaleidoscope journey with questionnaires, photo memories and IOU coupons. A window with one glowing star watches over every interior.",
+  "description": "A minimal procedural love letter for Riss: a red dot in a dark room becomes a beating heart, ILY, an anatomical heart in surgery, the astral star map and a tiny planet house — opening into the nested garden/reef/kaleidoscope journey with questionnaires, abstract memories and IOU coupons. A window with one glowing star watches over every interior.",
   "entry": "client/dist/index.html",
   "name": "ILY",
   "platformVersion": 33,

@@ -3,8 +3,8 @@
 A minimal procedural love letter: a red dot in a dark room becomes a
 beating heart, ILY, an anatomical heart in surgery, the astral star
 map and a tiny planet house — opening into the nested
-garden/reef/kaleidoscope journey with questionnaires, photo memories
-and IOU coupons.
+garden/reef/kaleidoscope journey with questionnaires, abstract
+memories and IOU coupons.
 
 This repo (`gemquota/Ily-dev`, dev lane) is a **source-only snapshot**
 pushed by Gang from the live Muse Space. The pub lane is
@@ -14,8 +14,8 @@ live in the Space's owner-only SYNC drawer.
 ## What is deliberately NOT here
 
 - `app.db`, blobs and all Space data
-- Photos/media — `server/src/photos-data.ts` ships as an empty stub;
-  the real photo seed lives only in the Space
+- Photos/media — all photos were removed 2027-01-01; there is no
+  photo seed, serving or upload code left
 - Secrets, `node_modules`, audits and build output
 
 Every push is scanned for the above before it lands, and the commit
@@ -46,7 +46,7 @@ tarball above and the artifact builder — not a standalone `bun install`.
 Corrupt persisted progress (malformed `discovered`/`fragments` JSON) now
 fails loudly naming the field and is never overwritten with false-empty
 state; repair the stored value in the live Space DB, then reload.
-Excluded runtime data (app.db, photo blobs, `photos-data.ts` seed) is
+Excluded runtime data (app.db and blobs) is
 restored only from the live Space / Dayne's originals — this snapshot
 cannot reconstruct it, by design. Sync runs are only confirmed `synced`
 with a full pushed SHA plus clean-scan, push and read-back evidence

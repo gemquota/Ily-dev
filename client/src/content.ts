@@ -76,7 +76,7 @@ export const BEATS: Beat[] = [
     instruction: "Turn the kaleidoscope until the pink heart aligns in the golden ring.",
     hint: "Use the turn buttons. When the heart sits in the ring, it blooms.",
     message: "Some doors in this house aren’t for guests. This one is only for you.",
-    questions: ["touch", "texture"], coupon: "head", fragmentIds: ["p3-0", "p3-1", "p5-0"],
+    questions: ["touch", "texture"], coupon: "head", fragmentIds: ["p3-0", "p3-1"],
   },
   {
     tone: "romantic", location: "house", puzzle: "trace",
@@ -112,7 +112,7 @@ export const BEATS: Beat[] = [
     instruction: "Tap the orbs from softest blush to deepest magenta.",
     hint: "Follow the faint rainbow guide, lightest to darkest.",
     message: "I still think about you in ways that would make this kaleidoscope blush.",
-    questions: ["dessert", "breakfast"], coupon: "toe-sucking", fragmentIds: ["p3-3", "p5-1", "p6-0"],
+    questions: ["dessert", "breakfast"], coupon: "toe-sucking", fragmentIds: ["p3-3"],
   },
   {
     tone: "silly", location: "reef", puzzle: "fireflies",
@@ -121,7 +121,7 @@ export const BEATS: Beat[] = [
     instruction: "Catch six fireflies. Gently. They are legally binding.",
     hint: "Tap each glowing firefly before it gets smug.",
     message: "The following coupons are legally binding in the jurisdiction of us. No expiry. Rainchecks allowed. Guilt prohibited.",
-    questions: ["superpower", "dream-house"], coupon: "yes-dear", fragmentIds: ["p4-3", "p5-2", "p6-1"],
+    questions: ["superpower", "dream-house"], coupon: "yes-dear", fragmentIds: ["p4-3"],
   },
   {
     tone: "sweet", location: "stars", puzzle: "assemble",
@@ -130,7 +130,7 @@ export const BEATS: Beat[] = [
     instruction: "Tap each drifting fragment to settle it into the frame.",
     hint: "Tap the four glowing fragments, in any order.",
     message: "Riss, my love for you has grown into something alive. It will keep growing — forever and always. I love you. — Dayne",
-    questions: ["thisorthat-1", "thisorthat-2"], coupon: "massage", fragmentIds: ["p5-3", "p6-2", "p6-3"],
+    questions: ["thisorthat-1", "thisorthat-2"], coupon: "massage", fragmentIds: [],
   },
 ];
 
@@ -212,18 +212,14 @@ export interface MemoryDef {
   slot: number;
   caption: string;
   tone: string;
-  /** explicit memories never render as thumbnails/fragments; deliberate open only */
-  explicit: boolean;
 }
 
 export const MEMORIES: MemoryDef[] = [
-  { slot: 0, caption: "Us, exactly where I want to be.", tone: "sweet · garden", explicit: false },
-  { slot: 1, caption: "Serious couple. Extremely normal angles.", tone: "silly · garden", explicit: false },
-  { slot: 2, caption: "Your gardener, reporting for duty.", tone: "silly · garden", explicit: false },
-  { slot: 3, caption: "Some doors in this house aren’t for guests.", tone: "romantic · kaleidoscope house", explicit: false },
-  { slot: 4, caption: "And somehow you make the whole room glow.", tone: "romantic · kaleidoscope house", explicit: false },
-  { slot: 5, caption: "For your eyes only, my love.", tone: "deepest chamber", explicit: true },
-  { slot: 6, caption: "Still thinking about you…", tone: "deepest chamber", explicit: true },
+  { slot: 0, caption: "Us, exactly where I want to be.", tone: "sweet · garden" },
+  { slot: 1, caption: "Serious couple. Extremely normal angles.", tone: "silly · garden" },
+  { slot: 2, caption: "Your gardener, reporting for duty.", tone: "silly · garden" },
+  { slot: 3, caption: "Some doors in this house aren’t for guests.", tone: "romantic · kaleidoscope house" },
+  { slot: 4, caption: "And somehow you make the whole room glow.", tone: "romantic · kaleidoscope house" },
 ];
 
 export const ALL_FRAGMENT_IDS: string[] = BEATS.flatMap((b) => b.fragmentIds);

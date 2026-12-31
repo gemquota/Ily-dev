@@ -116,11 +116,16 @@ export const DEV_REPO = {
    top, thrown ball shrinking and slowing with perspective),
    streak only through the Lens, and the Lens on by default
    for the owner during development, is dev 0.19.24.
+   (0.19.25–0.19.32 landed in the changelog without catching
+   these constants up.) All dev UI hidden behind one release
+   gate + Lens dev-default off, is dev 0.19.33. Demo/Restart
+   buttons hidden, Prism menu/button only once found, and all
+   photos removed, is dev 0.19.34.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.23";
-const DEV_VERSION_CORE = "0.19.24";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.33";
+const DEV_VERSION_CORE = "0.19.34";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =
@@ -567,14 +572,14 @@ function syncTaskMessage(row: SyncRunRow, token: string): string {
     "",
     "Record every stage as you go by calling advanceSyncStage with this run's id and token (below), the stage key, its status (active/waiting/done/failed/skipped), a plain detail, and evidence where you have it (sha, fileCount, comparison, boolean flags). Never mark a stage done without evidence; waiting on an approval is 'waiting', a timeout is unresolved — neither is a failure.",
     "",
-    "Stage 1 — scan: Stage the source-only file list, then scan every staged file. Exclude app.db and any data, blobs, photos/media (especially private/explicit — server/src/photos-data.ts must never be pushed; ship an empty stub instead), secrets, node_modules, audits and build output. Check the action ledger (~/workspace/kb/action_ledger.py) for idempotency before dispatching the push. Mark scan done only with the scan result as evidence.",
+    "Stage 1 — scan: Stage the source-only file list, then scan every staged file. Exclude app.db and any data, blobs, media (all photos were removed 2027-01-01; no photo seed exists), secrets, node_modules, audits and build output. Check the action ledger (~/workspace/kb/action_ledger.py) for idempotency before dispatching the push. Mark scan done only with the scan result as evidence.",
     "Stage 2 — snapshot: Assemble the exact source-only snapshot (record the file count).",
     `Stage 3 — push: Push the snapshot to ${DEV_REPO.fullName} branch main via the GitHub connector (Dayne's repo; his approval card may appear — that is expected, wait honestly). Record the full commit SHA.`,
     "Stage 4 — verify: Read the commit back from GitHub (list_commits / get_file_contents) and confirm the SHA and file count match what was pushed.",
     "Stage 5 — notify: Notify Dayne with the full SHA and file count, then mark notify done only after he has actually been notified.",
     "Stage 6 — overlay: Verify the SYNC drawer source is present in the pushed snapshot and the live Space still renders it; mark overlay done only with that verification note.",
     "",
-    "- Code only: ILY's data, photos and locks are untouched by a sync.",
+    "- Code only: ILY's data and locks are untouched by a sync.",
     "- A claimed sync that did not land is worse than an honest failure or an honest wait.",
     "",
     `Finish by calling the expected action confirmSync with id ${row.id}, synced true or false, a one-line summary of what actually happened, optional detail, pushedSha (exact full ${DEV_REPO.fullName} HEAD SHA, only if real), pubSha if observed, fileCount, comparison, the boolean evidence you actually have (scanClean, pushed, verified, notified, drawerRetained, dataPreserved), an optional versionLabel, and token "${token}". Confirm false honestly on any failure. If you are still legitimately waiting on an approval, leave that stage 'waiting' instead of confirming a failure.`,

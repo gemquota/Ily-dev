@@ -4,6 +4,46 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.34 — 2027-01-01
+
+- Demo and Restart buttons hidden (Dayne): DEMO stays behind the
+  `SHOW_DEV_UI = false` release gate and the Restart pill/sheet
+  now sit behind the same gate; flipping the flag restores both.
+- No Prism menu or button until the Prism is found (Dayne):
+  gathered Shimmer no longer reveals it (`lifetimeEarned >= 5`
+  inference removed from `upgradeStateOut`); only tapping its
+  shard unlocks it, with socketed tiers as proof it was found.
+- All photos removed (Dayne): seed bytes deleted
+  (`server/src/photos-data.ts` gone), photo serving/upload/swap
+  actions and journal/dev photo UI removed, `getState` carries
+  no photo slots, and `purgeAllPhotos` deletes any stored photo
+  rows and blobs on load. Memories bloom abstractly from the
+  same 20 fragments.
+
+## vD:0.19.33 — 2027-01-01
+
+- Explicit photos removed (Dayne): the two deepest-chamber
+  memories (slots 5, 6) are gone — seed bytes deleted from
+  `photos-data.ts`, `unlockExplicit` action deleted, album/
+  kaleidoscope/journal deepest-chamber UI removed, p5/p6
+  fragments removed from beats (20 fragments, five memories),
+  photo slot schemas capped at 4, and `purgeExplicitPhotos`
+  deletes any stored slot 5/6 rows and their blobs on load.
+  Stored p5/p6 fragment ids are filtered out everywhere.
+- All dev UI hidden for the shipped build (Dayne): one release
+  gate (`SHOW_DEV_UI = false` in `client/src/App.tsx`) removes
+  the DEV/SYNC/DEMO tabs and drawers, the reset/rings/FPS rail,
+  the owner Astral shortcut, the Prism dev prototype controls,
+  hitboxes/target rings and the Ctrl+Shift+D toggle; shipped
+  dev-param defaults rule over any stored tuning. The Lens
+  dev-default is off (`LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT =
+  false`) so the Lens is earned/fitted as designed, owner
+  included. Dev code stays in tree behind the flag. Owner
+  story features (Gardener's Journal, Restart incl. its reset)
+  are not dev UI and remain. Sync version constants caught up
+  (were 0.19.24 against changelog 0.19.32; now previous
+  0.19.32, dev 0.19.33) and `package.json` carries the version.
+
 ## vD:0.19.32 — 2026-12-31
 
 - Card 03 hardening merged onto latest live (Stage 4 rerun):

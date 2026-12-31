@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
+import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { Intro, DEFAULT_DEV_PARAMS, type DevParams } from "./Intro";
 import { HouseJourney, normalizeHouseState, type HouseState } from "./HouseJourney";
@@ -41,6 +41,14 @@ import {
 } from "./content";
 
 const FIELDS = actionFields<typeof Actions>();
+
+/* Release gate (Dayne, 2027-01-01): all dev UI hidden for the
+   shipped build — DEV/SYNC/DEMO tabs and drawers, the reset/
+   rings/FPS rail, the Astral shortcut, Prism dev controls,
+   hitboxes/target rings, the Ctrl+Shift+D toggle, and the
+   Restart button/sheet. The code stays in tree; flip this one
+   flag to bring it all back. The Gardener's Journal stays. */
+const SHOW_DEV_UI: boolean = false;
 
 type State = ApiResponse<typeof api, "getState">;
 type CouponRow = State["coupons"][number];
@@ -850,7 +858,7 @@ function Puzzle({ kind, onProgress, onComplete, onOpenStarMap }: {
         ))}
       </div>
       {fragSpots.map(([x, y], i) => (
-        <button key={i} type="button" aria-label={`Settle photo fragment ${i + 1} into the frame`}
+        <button key={i} type="button" aria-label={`Settle fragment ${i + 1} into the frame`}
           onClick={() => place(i)}
           className="ily-float absolute -translate-x-1/2 -translate-y-1/2 rounded-2xl text-2xl text-white transition-all"
           style={{
@@ -974,39 +982,11 @@ const ABSTRACT_QUADS = [
   "linear-gradient(315deg,#ffd166,#ff2e88)",
 ];
 
-function MemoryFrame({ slot, fragments, photoUrl, caption, explicit, onOpenExplicit }: {
-  slot: number; fragments: Set<string>; photoUrl: string | null; caption: string;
-  explicit: boolean; onOpenExplicit: (slot: number) => void;
+function MemoryFrame({ slot, fragments, caption }: {
+  slot: number; fragments: Set<string>; caption: string;
 }) {
   const collected = [0, 1, 2, 3].filter((q) => fragments.has(`p${slot}-${q}`)).length;
   const complete = collected === 4;
-  if (explicit) {
-    return (
-      <figure className="flex flex-col items-center gap-2">
-        <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-3xl border border-pink-400/50"
-          style={{ background: "radial-gradient(circle at 50% 38%, #3d0a30, #12030e 78%)", boxShadow: "0 0 28px rgba(255,46,136,.35)" }}>
-          <span aria-hidden="true" className="ily-glow text-6xl text-pink-400">◆</span>
-          <div className="flex gap-1.5" aria-label={`${collected} of 4 crystal fragments collected`}>
-            {[0, 1, 2, 3].map((q) => (
-              <span key={q} className="text-lg" style={{ color: fragments.has(`p${slot}-${q}`) ? "#ff5ca8" : "rgba(255,182,224,.35)" }}>◆</span>
-            ))}
-          </div>
-          {complete ? (
-            <button type="button" onClick={() => onOpenExplicit(slot)}
-              aria-label="Open the deepest chamber memory"
-              className="mx-3 rounded-full bg-[#ff2e88] px-4 py-2 text-sm font-bold text-white transition active:scale-95">
-              Open the deepest chamber ♥
-            </button>
-          ) : (
-            <p className="px-3 text-center text-xs font-semibold text-pink-200">A crystal from the deepest chamber. Its fragments are still drifting.</p>
-          )}
-        </div>
-        <figcaption className="text-center text-sm font-semibold text-pink-100">
-          {complete ? caption : "A secret, kept safe"} <span className="block text-xs font-medium text-pink-300">{collected}/4 fragments</span>
-        </figcaption>
-      </figure>
-    );
-  }
   return (
     <figure className="flex flex-col items-center gap-2">
       <div className="grid aspect-[3/4] w-full grid-cols-2 overflow-hidden rounded-3xl border border-white/15" role="img"
@@ -1015,20 +995,10 @@ function MemoryFrame({ slot, fragments, photoUrl, caption, explicit, onOpenExpli
           const has = fragments.has(`p${slot}-${q}`);
           return (
             <div key={q} className="relative overflow-hidden">
-              {has && photoUrl ? (
-                <img src={photoUrl} alt="" aria-hidden="true" draggable={false}
-                  className="absolute max-w-none object-cover"
-                  style={{
-                    width: "200%", height: "200%",
-                    left: q % 2 === 1 ? "-100%" : "0%",
-                    top: q >= 2 ? "-100%" : "0%",
-                  }} />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-2xl text-white/90"
-                  style={{ background: has ? ABSTRACT_QUADS[q] : "rgba(255,182,224,.14)" }}>
-                  {has ? "♥" : "✦"}
-                </div>
-              )}
+              <div className="flex h-full w-full items-center justify-center text-2xl text-white/90"
+                style={{ background: has ? ABSTRACT_QUADS[q] : "rgba(255,182,224,.14)" }}>
+                {has ? "♥" : "✦"}
+              </div>
             </div>
           );
         })}
@@ -1041,19 +1011,6 @@ function MemoryFrame({ slot, fragments, photoUrl, caption, explicit, onOpenExpli
   );
 }
 
-async function compressToBase64(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx2d = canvas.getContext("2d");
-  if (!ctx2d) throw new Error("Could not read that photo.");
-  ctx2d.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-  if (!blob) throw new Error("Could not read that photo.");
-  return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
-}
 
 
 /* ---------------- Organ zones ---------------- */
@@ -1395,7 +1352,7 @@ function StomachZone({ onFeed, busy }: {
 /* ---------------- Main world ---------------- */
 
 type Stage = "puzzle" | "message" | "questions" | "house" | "rainforest" | "wonderland" | "volcano" | "temple" | "wormhole" | "finale" | "endless" | "visit";
-type OverlayKind = "stars" | "coupons" | "album" | "journal" | "grow" | "endless-question" | "explicit" | null;
+type OverlayKind = "stars" | "coupons" | "album" | "journal" | "grow" | "endless-question" | null;
 
 export function App() {
   const queryClient = useQueryClient();
@@ -1407,7 +1364,6 @@ export function App() {
   const [qIdx, setQIdx] = useState(0);
   const [overlay, setOverlay] = useState<OverlayKind>(null);
   const [mapReturnOverlay, setMapReturnOverlay] = useState<OverlayKind>(null);
-  const [explicitSlot, setExplicitSlot] = useState<number>(5);
   const [visitLoc, setVisitLoc] = useState<LocationId>("garden");
   const [tooltip, setTooltip] = useState<TooltipInfo | null>(null);
   const [notice, setNotice] = useState("");
@@ -1506,7 +1462,7 @@ export function App() {
   const [connectorQueue, setConnectorQueue] = useState<
     { scenes: ProgressionRecord[]; destination: LocationId } | null
   >(null);
-  const [devParams, setDevParams] = useState<DevParams>(() => {
+  const [storedDevParams, setDevParams] = useState<DevParams>(() => {
     try {
       const raw = window.localStorage.getItem("ily-dev-params");
       const merged = raw ? { ...DEFAULT_DEV_PARAMS, ...(JSON.parse(raw) as Partial<DevParams>) } : DEFAULT_DEV_PARAMS;
@@ -1528,6 +1484,10 @@ export function App() {
       return merged;
     } catch { return DEFAULT_DEV_PARAMS; }
   });
+  // With dev UI hidden the shipped defaults rule: any tuning,
+  // hitboxes or target rings left on in localStorage stay inert
+  // (the stored copy is preserved for when dev UI returns).
+  const devParams = SHOW_DEV_UI ? storedDevParams : DEFAULT_DEV_PARAMS;
   const audioRef = useRef<AudioContext | null>(null);
   // Session tap-combo perimeter: survives scene changes, never persisted.
   const tapCombo = useTapCombo();
@@ -1580,17 +1540,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(upgradeTiers)]);
 
-  const explicitUnlock = useQuery({
-    queryKey: ["explicit", explicitSlot],
-    queryFn: () => api.unlockExplicit({ slot: explicitSlot }),
-    enabled: overlay === "explicit",
-  });
-
-
   const journal = useQuery({
     queryKey: ["journal"],
     queryFn: () => api.getJournal({}),
-    enabled: (overlay === "journal" || devOpen) && data?.isOwner === true,
+    enabled: (overlay === "journal" || (SHOW_DEV_UI && devOpen)) && data?.isOwner === true,
   });
 
   const checkpoint = (data?.astralJourney.checkpoint ?? false) ||
@@ -1703,8 +1656,8 @@ export function App() {
   }, [lavaFound, stage]);
 
   useEffect(() => {
-    try { window.localStorage.setItem("ily-dev-params", JSON.stringify(devParams)); } catch { /* ignore */ }
-  }, [devParams]);
+    try { window.localStorage.setItem("ily-dev-params", JSON.stringify(storedDevParams)); } catch { /* ignore */ }
+  }, [storedDevParams]);
 
   useEffect(() => {
     const onError = (e: ErrorEvent) =>
@@ -1720,7 +1673,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!data?.isOwner) return;
+    if (!SHOW_DEV_UI || !data?.isOwner) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "d") {
         e.preventDefault();
@@ -1732,7 +1685,7 @@ export function App() {
   }, [data?.isOwner]);
 
   useEffect(() => {
-    if (!data?.isOwner) return;
+    if (!SHOW_DEV_UI || !data?.isOwner) return;
     let frames = 0;
     let last = performance.now();
     let raf = 0;
@@ -1856,11 +1809,11 @@ export function App() {
       await api.devSetUpgrades(args);
       await refresh();
     } catch (e) {
-      setUpgradeError(e instanceof Error ? e.message : "Dev control failed.");
+      setUpgradeError(e instanceof Error ? e.message : "Upgrade control failed.");
     }
   };
 
-  const fragments = useMemo(() => new Set(data?.fragments ?? []), [data]);
+  const fragments = useMemo(() => new Set((data?.fragments ?? []).filter((f) => ALL_FRAGMENT_IDS.includes(f))), [data]);
   const discovered = useMemo(() => new Set(data?.discovered ?? []), [data]);
   const overrideMap = useMemo(
     () => new Map((data?.contentOverrides ?? []).map((o) => [o.ckey, o])),
@@ -1892,14 +1845,6 @@ export function App() {
     ? { ...beatCouponBase, title: contentText(`coupon:${beatCouponBase.key}:title`, beatCouponBase.title) }
     : undefined;
 
-  // Photos are served only through the gated server/blob path; nothing
-  // personal is bundled into the client.
-  const photoUrl = (slot: number): string | null => {
-    const row = data?.photos.find((p) => p.slot === slot);
-    return row?.url ? row.url : null;
-  };
-  const photoCaption = (slot: number): string =>
-    data?.photos.find((p) => p.slot === slot)?.caption || MEMORIES[slot]?.caption || "";
 
   async function completePuzzle(): Promise<boolean> {
     if (!data || busy) return false;
@@ -2330,7 +2275,7 @@ export function App() {
   // Fixed medium Dev console: 30% left sidebar (70% tall) + full-width
   // 30% bottom drawer, so the scene zooms to fill the exact remaining
   // top-right 70% x 70% rectangle — never covered, hitboxes scaled.
-  const wrapPx = devOpen && data?.isOwner
+  const wrapPx = SHOW_DEV_UI && devOpen && data?.isOwner
     ? { side: DEV_LAYOUT.side * viewport.w, bottom: DEV_LAYOUT.bottom * viewport.h }
     : { side: 0, bottom: 0 };
   const availW = Math.max(60, viewport.w - wrapPx.side);
@@ -2340,7 +2285,6 @@ export function App() {
   const sceneTy = (availH - viewport.h * sceneScale) / 2;
   const worldCue: string | null = lampNarration ? "lava-lamp-found"
     : !introDone ? null
-    : overlay === "explicit" ? "explicit-open"
     : overlay === "album" ? "memories-open"
     : overlay === "coupons" ? "coupons-open"
     : overlay === "grow" ? "grow-open"
@@ -2382,7 +2326,7 @@ export function App() {
             earning={lastEarning}
             tapCount={tapCount}
             pendingCreditHundredths={pendingCredit}
-            isOwner={data.isOwner}
+            isOwner={SHOW_DEV_UI && data.isOwner}
             onOpen={() => void flushShimmerCredit()}
             onUnlock={unlockPrism}
             onUnlockSkill={unlockFacetSkill}
@@ -2409,11 +2353,11 @@ export function App() {
         <TapComboLine engine={tapCombo.engine} reducedMotion={devParams.reducedMotion} />
       </div>
       {devChrome}
-      <DemoDrawer />
+      {SHOW_DEV_UI && data?.isOwner && <DemoDrawer />}
     </div>
   );
 
-  const devChrome = data?.isOwner ? (
+  const devChrome = SHOW_DEV_UI && data?.isOwner ? (
     <>
     {devParams.showHitboxes && (
       <style>{"button{outline:1px dashed rgba(255,46,136,.75)!important;outline-offset:-1px}"}</style>
@@ -2596,10 +2540,10 @@ export function App() {
     liveApproachStep ?? data?.approachStep ?? 0;
   const restartQuiet = !introDone && !introReplay && !checkpoint &&
     approachProgressNow <= 0;
-  const restartChrome = (
+  const restartChrome = SHOW_DEV_UI ? (
     <>
       <div className="fixed bottom-safe-offset-4 right-3 z-[70] mb-12 flex items-center gap-2">
-        {data?.isOwner && !screenshotMode && (
+        {SHOW_DEV_UI && data?.isOwner && !screenshotMode && (
           <button
             type="button"
             data-tap-combo="exclude"
@@ -2698,7 +2642,7 @@ export function App() {
                   <p className="font-display font-bold text-pink-50">Reset everything and restart?</p>
                   <p className="mt-1 text-sm font-medium text-pink-100">
                     This clears progress, answers, coupons and grown things so the journey can be
-                    discovered fresh. Photos are kept. It cannot be undone.
+                    discovered fresh. It cannot be undone.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
@@ -2728,7 +2672,7 @@ export function App() {
                 >
                   Reset everything &amp; restart…
                   <span className="mt-1 block text-sm font-semibold text-pink-200">
-                    Owner only. Clears the journey, then starts from the red dot. Photos are kept.
+                    Owner only. Clears the journey, then starts from the red dot.
                   </span>
                 </button>
               )
@@ -2752,7 +2696,7 @@ export function App() {
         </div>
       )}
     </>
-  );
+  ) : null;
 
   if (!data) {
     if (state.isError) {
@@ -3060,7 +3004,7 @@ export function App() {
       progress: [`${fragments.size}/${ALL_FRAGMENT_IDS.length} fragments`, `${completeMemories}/${MEMORIES.length} memories complete`],
       tooltip: {
         title: "Memory Constellation",
-        what: "Photo memories assembling from fragments gathered across the world.",
+        what: "Memories assembling from fragments gathered across the world.",
         how: "Travel here to open the constellation. Crystals only open when deliberately chosen.",
         why: "Us, gathered piece by piece.",
       },
@@ -3088,7 +3032,7 @@ export function App() {
             progress: [`${answeredCount} answers`, `${data.coupons.length} coupons logged`],
             tooltip: {
               title: "Gardener's Journal",
-              what: "Dayne's owner-only log of answers, discoveries, coupons and photo memories.",
+              what: "Dayne's owner-only log of answers, discoveries and coupons.",
               how: "Travel here to tend the garden. Only the gardener can see this star.",
               why: "So he can care for what grows here.",
             },
@@ -3133,7 +3077,7 @@ export function App() {
               tooltip={{ title: "The Coupon Tree", what: "IOU coupons you have earned, glowing on their branches.", how: "Tap redeem, choose now or later. Rainchecks always allowed, no expiry, guilt prohibited.", why: "Legally binding in the jurisdiction of us." }} />
             <OrbButton label="Open the memory constellation" glyph="♥" badge={fragments.size}
               onTap={() => setOverlay("album")} showTooltip={setTooltip}
-              tooltip={{ title: "Memory Constellation", what: "Photo memories assembling from fragments you collect.", how: "Each bloom gives you fragments. Crystals are secrets from the deepest chamber — they only open when you deliberately choose.", why: "Us, gathered piece by piece." }} />
+              tooltip={{ title: "Memory Constellation", what: "Memories assembling from fragments you collect.", how: "Each bloom gives you fragments; four quarters assemble a memory.", why: "Us, gathered piece by piece." }} />
             <OrbButton label={soundOn ? "Turn the firefly music off" : "Turn the firefly music on"} glyph="♪"
               onTap={() => { setSoundOn(!soundOn); setNotice(soundOn ? "The fireflies rest." : "The fireflies are humming."); }}
               showTooltip={setTooltip}
@@ -3342,7 +3286,7 @@ export function App() {
               </blockquote>
               <div className={`flex flex-col gap-1 rounded-[24px] px-5 py-3 text-sm font-semibold ${darkScene ? "bg-white/12 text-pink-50" : "bg-white/[0.05] text-pink-100"}`}>
                 {beatCoupon && <span>❀ A coupon bloomed: {beatCoupon.title}</span>}
-                <span>✦ {beat.fragmentIds.length} photo fragment{beat.fragmentIds.length > 1 ? "s" : ""} drifted into your constellation ({fragments.size}/{ALL_FRAGMENT_IDS.length})</span>
+                {beat.fragmentIds.length > 0 && <span>✦ {beat.fragmentIds.length} fragment{beat.fragmentIds.length > 1 ? "s" : ""} drifted into your constellation ({fragments.size}/{ALL_FRAGMENT_IDS.length})</span>}
               </div>
               <button type="button" onClick={() => { setQIdx(0); setStage("questions"); }}
                 className="rounded-full bg-[#ff2e88] px-7 py-3.5 font-display text-lg font-bold text-white transition active:scale-95">
@@ -3440,19 +3384,6 @@ export function App() {
                   “{b.message}”
                 </blockquote>
               ))}
-              {visitLoc === "kaleidoscope" && MEMORIES.filter((m) => m.explicit).map((m) => {
-                const complete = [0, 1, 2, 3].every((q) => fragments.has(`p${m.slot}-${q}`));
-                return complete ? (
-                  <button key={m.slot} type="button"
-                    aria-label="Open a deepest chamber crystal"
-                    onClick={() => { setExplicitSlot(m.slot); setOverlay("explicit"); }}
-                    className="rounded-full bg-[#ff2e88] px-6 py-3 font-display font-bold text-white transition active:scale-95">
-                    ◆ Open a deepest-chamber crystal
-                  </button>
-                ) : (
-                  <p key={m.slot} className="text-sm font-semibold text-pink-200">◆ A crystal here is still gathering its fragments.</p>
-                );
-              })}
               <button type="button" data-tap-combo="exclude" onClick={() => setStage(data.finale ? "endless" : "puzzle")}
                 className="rounded-full bg-white/[0.06] px-6 py-3 font-display font-bold text-pink-100 shadow transition active:scale-95">
                 {data.finale ? "Back to the endless garden" : "Back to where the path is growing"}
@@ -3538,40 +3469,17 @@ export function App() {
       {overlay === "album" && (
         <Overlay title="♥ Memory Constellation" onClose={() => setOverlay(null)}>
           <p className="mb-4 text-sm font-medium text-pink-100">
-            {fragments.size} of {ALL_FRAGMENT_IDS.length} fragments gathered. Memories assemble as you explore; crystals only open when you deliberately choose.
+            {fragments.size} of {ALL_FRAGMENT_IDS.length} fragments gathered. Memories assemble as you explore.
           </p>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             {MEMORIES.map((m) => (
-              <div key={m.slot} className={m.explicit ? "rounded-[24px] bg-[#1d0b2e] p-2" : ""}>
-                <MemoryFrame slot={m.slot} fragments={fragments} photoUrl={photoUrl(m.slot)}
-                  caption={photoCaption(m.slot)} explicit={m.explicit}
-                  onOpenExplicit={(slot) => { setExplicitSlot(slot); setOverlay("explicit"); }} />
-                <p className={`mt-1 text-center text-[11px] font-bold uppercase tracking-wide ${m.explicit ? "text-pink-300" : "text-pink-500"}`}>{m.tone}</p>
+              <div key={m.slot}>
+                <MemoryFrame slot={m.slot} fragments={fragments}
+                  caption={m.caption} />
+                <p className="mt-1 text-center text-[11px] font-bold uppercase tracking-wide text-pink-500">{m.tone}</p>
               </div>
             ))}
           </div>
-        </Overlay>
-      )}
-
-      {overlay === "explicit" && (
-        <Overlay title="◆ The Deepest Chamber" dark onClose={() => setOverlay(null)}>
-          <p className="mb-3 text-center text-sm font-semibold text-pink-200">You chose to open this, my love. For your eyes only.</p>
-          {explicitUnlock.data?.unlocked && explicitUnlock.data.url ? (
-            <img src={explicitUnlock.data.url} alt={photoCaption(explicitSlot)}
-              className="mx-auto max-h-[68dvh] w-auto rounded-[24px] object-contain shadow-[0_0_36px_rgba(255,46,136,.55)]" />
-          ) : (
-            <div className="py-10 text-center">
-              <p className="text-6xl text-pink-400">◆</p>
-              <p className="mt-3 text-sm font-semibold text-pink-200">
-                {explicitUnlock.isPending ? "The crystal is deciding…" : "This crystal has not gathered all its fragments yet."}
-              </p>
-            </div>
-          )}
-          <p className="font-display mt-4 text-center text-xl font-bold text-pink-50">{photoCaption(explicitSlot)}</p>
-          <button type="button" onClick={() => setOverlay("album")}
-            className="mx-auto mt-4 block rounded-full bg-white/12 px-6 py-2.5 font-bold text-pink-50 transition active:scale-95">
-            Close the chamber door
-          </button>
         </Overlay>
       )}
 
@@ -3655,56 +3563,6 @@ export function App() {
             Owner-only. Journey: {journeyHearts}/{BEATS.length} blooms · {fragments.size}/{ALL_FRAGMENT_IDS.length} fragments · {data.answers.filter((a) => !a.skipped).length} answers · {data.coupons.length} coupons bloomed.
           </p>
 
-          <h3 className="font-display mb-2 text-lg font-bold text-white">Photo memories</h3>
-          <ul className="mb-6 space-y-3">
-            {MEMORIES.map((m) => (
-              <li key={m.slot} className="flex items-center gap-3 rounded-[20px] bg-white/[0.05] p-3 shadow-sm">
-                {m.explicit ? (
-                  <span aria-hidden="true" className="flex h-16 w-12 shrink-0 items-center justify-center rounded-xl bg-[#1d0b2e] text-3xl text-pink-400">◆</span>
-                ) : photoUrl(m.slot) ? (
-                  <img src={photoUrl(m.slot)!} alt="" className="h-16 w-12 shrink-0 rounded-xl object-cover" />
-                ) : (
-                  <span aria-hidden="true" className="flex h-16 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10 text-2xl text-pink-400">✦</span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-bold text-pink-50">{photoCaption(m.slot)}</p>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-pink-500">{m.tone}{m.explicit ? " · crystal only, no thumbnail" : ""}</p>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
-                    <label className="cursor-pointer rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-bold text-pink-200 transition active:scale-95">
-                      Replace photo
-                      <input type="file" accept="image/*" className="sr-only" aria-label={`Replace photo memory ${m.slot + 1}`}
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          try {
-                            const dataBase64 = await compressToBase64(file);
-                            await api.setPhoto({ slot: m.slot, dataBase64, caption: photoCaption(m.slot) });
-                            await refresh();
-                            setNotice(`Memory ${m.slot + 1} replanted.`);
-                          } catch (err) {
-                            setNotice(err instanceof Error ? err.message : "That photo would not plant.");
-                          }
-                        }} />
-                    </label>
-                    <button type="button" aria-label={`Remove photo memory ${m.slot + 1}`}
-                      onClick={async () => {
-                        try {
-                          await api.removePhoto({ slot: m.slot });
-                          await refresh();
-                          setNotice(`Memory ${m.slot + 1} removed; its fragments bloom abstractly.`);
-                        } catch (err) {
-                          setNotice(err instanceof Error ? err.message : "Could not remove that photo.");
-                        }
-                      }}
-                      className="rounded-full bg-white/[0.04] px-3.5 py-1.5 text-sm font-bold text-pink-600 transition active:scale-95">
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-
           <h3 className="font-display mb-2 text-lg font-bold text-white">Her favourites so far</h3>
           {data.answers.length === 0
             ? <p className="mb-6 text-sm font-semibold text-pink-300">No answers yet — the first flowers are waiting.</p>
@@ -3736,7 +3594,7 @@ export function App() {
           </ul>
 
           <h3 className="font-display mb-2 text-lg font-bold text-white">Replant the garden</h3>
-          <p className="mb-3 text-sm font-medium text-pink-100">Resets progress, answers, coupons and grown things so Riss can discover it fresh. Photos are kept.</p>
+          <p className="mb-3 text-sm font-medium text-pink-100">Resets progress, answers, coupons and grown things so Riss can discover it fresh.</p>
           {resetArmed ? (
             <div className="flex gap-2">
               <button type="button"

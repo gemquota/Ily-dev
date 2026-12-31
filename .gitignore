@@ -8,4 +8,4 @@ client/dist/
 server/dist/
 *.tsbuildinfo*
 .space-build/
-server/src/photos-data.ts
+.env

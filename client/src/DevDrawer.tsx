@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { bytesToBase64 } from "@hatch/space-sdk/client";
 import { api, type ApiResponse } from "./api";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
@@ -314,7 +313,7 @@ function buildNavTree(): NavNode[] {
             sceneNode("eyes", "puzzle", "Kaleidoscope alignment"),
             sceneNode("lungs", "puzzle", "Breathing"),
             sceneNode("stomach", "puzzle", "Stomach choices"),
-            { id: "puzzle-fragments", label: "Photo fragments", view: "state" },
+            { id: "puzzle-fragments", label: "Memory fragments", view: "state" },
             { id: "puzzle-questionnaires", label: "Questionnaires", view: "content-questions" },
             sceneNode("coupons", "puzzle", "Coupons"),
           ],
@@ -327,7 +326,7 @@ function buildNavTree(): NavNode[] {
         { id: "content-messages", label: "Messages", view: "content-messages" },
         { id: "content-questions", label: "Questions", view: "content-questions" },
         { id: "content-coupons", label: "Coupons", view: "content-coupons" },
-        { id: "content-media", label: "Photos / media", view: "content-media" },
+        { id: "content-media", label: "Memories", view: "content-media" },
         { id: "content-story", label: "Story / narration", view: "content-story" },
       ],
     },
@@ -386,19 +385,6 @@ function snapshotOf(data: State): Snapshot {
   };
 }
 
-async function compressToBase64(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1000 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx2d = canvas.getContext("2d");
-  if (!ctx2d) throw new Error("Could not read that photo.");
-  ctx2d.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.85));
-  if (!blob) throw new Error("Could not read that photo.");
-  return bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
-}
 
 function download(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -2223,9 +2209,9 @@ export function DevDrawer(props: DevDrawerProps) {
     } catch {
       check("Persistence (local)", false, "localStorage unavailable in this browser context.");
     }
-    check("Photo gating (client view)",
-      data.photos.filter((p) => p.slot >= 5).every((p) => p.url === ""),
-      `Explicit slots expose no URL in getState (${data.photos.filter((p) => p.slot >= 5).length} gated slots).`);
+    check("No photos in state (client view)",
+      !("photos" in data),
+      "All photos removed; getState carries no photo slots and memories bloom abstractly.");
     check("Identity gate (client view)", data.isOwner && !data.locked,
       "This session is owner; locked state returns no rows to strangers.");
     const drawerEl = document.querySelector<HTMLElement>("[data-dev-bottom-drawer]");
@@ -2299,7 +2285,7 @@ export function DevDrawer(props: DevDrawerProps) {
           normalizeUpgradeTiers({ lens: 7 }).lens === 1 &&
           normalizeUpgradeTiers({}).lens === 0 &&
           pacing.shimmerPerRun >= 55 && pacing.shimmerPerRun <= 75,
-        `Shimmer: 1.50 bonus-progress = 1 Shimmer (bullseye +0.10 Shimmer drop; Shimmer III ×1.25; milestone multiplier does not mint). Six branches × 3 tiers at 5/15/40, Bounce I free with the Prism, plus the Lens at the centre for 5 (360 to max everything). Centre-ring first talents are skills, acquired like the Prism by tapping a prism shard: Bounce (top centre) sockets on Prism acquisition, then Bar/Frozen/Charge/Shimmer/Ripple clockwise, one prism shard each at 5 Shimmer held/spent; tier II/III bought from the tree, tier-I menu buys refused server-side. Reference run: first tier ~tap ${pacing.firstUnlockTap}, ~${pacing.shimmerPerRun} Shimmer per fresh 360 run (${pacing.tapsPerRun} taps), ~${pacing.runsToMaxAll.toFixed(1)} runs to max. Soft ceilings: +200/+100% roaming/late zero upgrades, branches double bar/frozen/charge ceilings and shrink taus for +300/+200% maxed (all-upgrades streak-200 bonus +298% checked). Prism hidden at first: after the first Shimmer gathers (5 held per skill), a prism shard has a 5% chance per counted tap to appear with the rainbow shimmers coming from near the dot, rising with them ~9s before drifting out of reach and re-rolling on later taps — a distinct, superior crystal version of the rainbow shimmers (12 ordered-spectrum faces, white-hot core, satellite mini-shards) and tapping it unlocks the Prism (persisted, buy gated server-side until then; pre-shard rows with tiers/lifetime>=5 stay unlocked), shown as a minimal icon talent tree — six branches from a central prism, outer nodes joined into two triangles, tap a node for detail/buy. Renamed just Prism; before the Lens only each branch's next talent is visible (beyond-next nodes are faint placeholders, spokes stop at the next node), and the Lens (centre, 5) turns Prism into a lens — aperture lens icon, gold double border, "upgraded" symbol on pill/panel/centre — revealing the whole tree including yet-to-be-unlocked talents plus per-tap earning values (award/base/bonus%/Shimmer credit/streak/milestone, live on the pill and in the panel, fed by dark-room/astral/chain tappers) — and the streak only ever shows through the Lens (dark-room milestone pill, astral milestone hint and chain-tapper status are all Lens-gated). During development the Lens is on by default for the owner (LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT, unpersisted/uncharged, labelled dev-default; non-owners unlock/fit normally; set false for release). Prism applies and Shimmer earns in every tapper layer — dark room, astral, rainforest, Wonderland, Caldera Minima, Tiny Temple. Tiers persist across resets (upgrade_state outside reset scope); story completable with zero.`);
+        `Shimmer: 1.50 bonus-progress = 1 Shimmer (bullseye +0.10 Shimmer drop; Shimmer III ×1.25; milestone multiplier does not mint). Six branches × 3 tiers at 5/15/40, Bounce I free with the Prism, plus the Lens at the centre for 5 (360 to max everything). Centre-ring first talents are skills, acquired like the Prism by tapping a prism shard: Bounce (top centre) sockets on Prism acquisition, then Bar/Frozen/Charge/Shimmer/Ripple clockwise, one prism shard each at 5 Shimmer held/spent; tier II/III bought from the tree, tier-I menu buys refused server-side. Reference run: first tier ~tap ${pacing.firstUnlockTap}, ~${pacing.shimmerPerRun} Shimmer per fresh 360 run (${pacing.tapsPerRun} taps), ~${pacing.runsToMaxAll.toFixed(1)} runs to max. Soft ceilings: +200/+100% roaming/late zero upgrades, branches double bar/frozen/charge ceilings and shrink taus for +300/+200% maxed (all-upgrades streak-200 bonus +298% checked). Prism hidden at first: after the first Shimmer gathers (5 held per skill), a prism shard has a 5% chance per counted tap to appear with the rainbow shimmers coming from near the dot, rising with them ~9s before drifting out of reach and re-rolling on later taps — a distinct, superior crystal version of the rainbow shimmers (12 ordered-spectrum faces, white-hot core, satellite mini-shards) and tapping it unlocks the Prism (persisted, buy gated server-side until then; no menu/button until the shard is tapped; socketed tiers alone prove it was found), shown as a minimal icon talent tree — six branches from a central prism, outer nodes joined into two triangles, tap a node for detail/buy. Renamed just Prism; before the Lens only each branch's next talent is visible (beyond-next nodes are faint placeholders, spokes stop at the next node), and the Lens (centre, 5) turns Prism into a lens — aperture lens icon, gold double border, "upgraded" symbol on pill/panel/centre — revealing the whole tree including yet-to-be-unlocked talents plus per-tap earning values (award/base/bonus%/Shimmer credit/streak/milestone, live on the pill and in the panel, fed by dark-room/astral/chain tappers) — and the streak only ever shows through the Lens (dark-room milestone pill, astral milestone hint and chain-tapper status are all Lens-gated). During development the Lens is on by default for the owner (LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT, unpersisted/uncharged, labelled dev-default; non-owners unlock/fit normally; set false for release). Prism applies and Shimmer earns in every tapper layer — dark room, astral, rainforest, Wonderland, Caldera Minima, Tiny Temple. Tiers persist across resets (upgrade_state outside reset scope); story completable with zero.`);
       check("Astral tapper merge: special stars + sign stacking",
         astralSignStacks(0) === 0 && astralSignStacks(18) === 1 &&
           astralSignStacks(54) === 7 && astralSignStacks(84) === 8 &&
@@ -2528,7 +2514,7 @@ export function DevDrawer(props: DevDrawerProps) {
     if (node.id === "puzzle-surgery") return props.introDone ? "✓" : "●";
     if (node.scene === "finale" && data.finale) return "✓";
     if (sceneIsCurrent(node)) return "●";
-    if (node.id === "content-media") return `${data.photos.filter((x) => x.url).length}/${data.photos.length}`;
+    if (node.id === "content-media") return `${MEMORIES.length} memories`;
     if (node.id === "state") return `${data.fragments.length}/${ALL_FRAGMENT_IDS.length}`;
     return null;
   };
@@ -2700,7 +2686,7 @@ export function DevDrawer(props: DevDrawerProps) {
                   `scene: ${props.introDone ? `${props.stageLabel} @ ${props.locationLabel}` : "intro"} · beat ${props.beatIdx + 1}/${BEATS.length} (server ${data.beat})`,
                   `progress: ${progressPct}% · finale=${data.finale} · growth=${data.growth}`,
                   `fps: ${props.fps} · frame ${props.frameMs.toFixed(1)}ms`,
-                  `counts: discovered=${data.discovered.length} fragments=${data.fragments.length}/${ALL_FRAGMENT_IDS.length} answers=${data.answers.length} coupons=${data.coupons.length} grown=${data.grown.length} photos=${data.photos.length} overrides=${data.contentOverrides.length}`,
+                  `counts: discovered=${data.discovered.length} fragments=${data.fragments.length}/${ALL_FRAGMENT_IDS.length} answers=${data.answers.length} coupons=${data.coupons.length} grown=${data.grown.length} overrides=${data.contentOverrides.length}`,
                   `navigation: ${DESTINATIONS.length} Destinations · ${(data.progressionScenes ?? []).filter((r) => r.kind !== "scene").length} Connector Scenes/Crossroads (${(data.progressionScenes ?? []).filter((r) => r.status === "accepted").length} accepted) · ${(data.progressionScenes ?? []).filter((r) => r.kind === "scene").length} Scene refinements`,
                   "sharing: owner-only drawer; Riss admitted by verified identity; strangers locked with no rows.",
                   comboReadout,
@@ -3276,59 +3262,19 @@ export function DevDrawer(props: DevDrawerProps) {
 
             {view === "content-media" && (
               <div className="space-y-3">
+                <p className="text-xs text-pink-200/80">
+                  All photos removed (2027-01-01). Memories bloom abstractly
+                  from fragments; there is nothing to upload or replace.
+                </p>
                 {MEMORIES.map((m) => {
-                  const row = data.photos.find((p) => p.slot === m.slot);
                   const fragCount = [0, 1, 2, 3].filter((q) => data.fragments.includes(`p${m.slot}-${q}`)).length;
                   return (
                     <div key={m.slot} className="flex gap-3 rounded-2xl bg-white/[0.05] p-3">
-                      {row?.url
-                        ? <img src={row.url} alt="" className="h-20 w-16 shrink-0 rounded-xl object-cover" />
-                        : <span aria-hidden="true" className="flex h-20 w-16 shrink-0 items-center justify-center rounded-xl bg-black/60 text-2xl text-pink-400">{m.explicit ? "◆" : "✦"}</span>}
+                      <span aria-hidden="true" className="flex h-20 w-16 shrink-0 items-center justify-center rounded-xl bg-black/60 text-2xl text-pink-400">✦</span>
                       <div className="min-w-0 flex-1 text-xs">
-                        <p className="font-bold">Slot {m.slot + 1} · {m.tone}</p>
-                        <p className="text-pink-200/80">{row?.caption || m.caption}</p>
-                        <p className="text-pink-200/80">
-                          fragments {fragCount}/4 · {m.explicit
-                            ? (fragCount >= 4 ? "explicit lock: fragments complete, deliberate open only" : "explicit lock: sealed")
-                            : row?.url ? "preview gated to Riss/owner" : "no photo planted"}
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap gap-1.5">
-                          <label className={`${btn} cursor-pointer`}>
-                            Replace
-                            <input type="file" accept="image/*" className="sr-only"
-                              aria-label={`Replace photo slot ${m.slot + 1} (dev)`}
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                pushUndo(`replace photo ${m.slot + 1}`);
-                                const dataBase64 = await compressToBase64(file);
-                                await api.setPhoto({ slot: m.slot, dataBase64, caption: row?.caption || m.caption });
-                                await props.refresh(); props.setNotice(`Photo slot ${m.slot + 1} replaced.`);
-                              }} />
-                          </label>
-                          <button type="button" className={btn}
-                            onClick={() => void confirmAction(`remove-photo-${m.slot}`, async () => {
-                              await api.removePhoto({ slot: m.slot }); await props.refresh();
-                            })}>
-                            {confirm === `remove-photo-${m.slot}` ? "Confirm remove" : "Remove"}
-                          </button>
-                          {m.slot > 0 && (
-                            <button type="button" className={btn} aria-label={`Move photo slot ${m.slot + 1} up`}
-                              onClick={async () => {
-                                pushUndo(`swap photos ${m.slot}/${m.slot + 1}`);
-                                await api.devSwapPhotos({ a: m.slot, b: m.slot - 1 });
-                                await props.refresh();
-                              }}>↑ Swap</button>
-                          )}
-                          {m.slot < 6 && (
-                            <button type="button" className={btn} aria-label={`Move photo slot ${m.slot + 1} down`}
-                              onClick={async () => {
-                                pushUndo(`swap photos ${m.slot + 1}/${m.slot + 2}`);
-                                await api.devSwapPhotos({ a: m.slot, b: m.slot + 1 });
-                                await props.refresh();
-                              }}>↓ Swap</button>
-                          )}
-                        </div>
+                        <p className="font-bold">Memory {m.slot + 1} · {m.tone}</p>
+                        <p className="text-pink-200/80">{m.caption}</p>
+                        <p className="text-pink-200/80">fragments {fragCount}/4</p>
                       </div>
                     </div>
                   );
@@ -3501,7 +3447,7 @@ export function DevDrawer(props: DevDrawerProps) {
                   </button>
                 </div>
                 <p className="text-[11px] text-pink-200/70">
-                  Snapshot before resets: undo and named snapshots preserve Riss's progress. Photos are kept by world reset.
+                  Snapshot before resets: undo and named snapshots preserve Riss's progress.
                 </p>
               </div>
             )}
@@ -3559,7 +3505,7 @@ export function DevDrawer(props: DevDrawerProps) {
                 {testResults.length === 0
                   ? <p className="text-xs text-pink-200/80">
                       Checks identity gates, tap percentages, surgery sequence/hints, star-map scenes,
-                      persistence, photo gating and non-owner dev rejection (server-side).
+                      persistence, no stored photos and non-owner dev rejection (server-side).
                     </p>
                   : (
                     <ul className="space-y-1.5">

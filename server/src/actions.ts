@@ -1,7 +1,6 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
-import { SEED_PHOTOS } from "./photos-data";
 import { syncActions } from "./sync";
 import {
   LENS_COST, LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT,
@@ -22,7 +21,6 @@ function isOwner(ctx: Ctx): boolean {
 
 // Riss (Ann Anne), the intended recipient, by her verified connection id.
 const RISS_MUSE_ID = ""; // Redacted in the public source snapshot; set in the live Space only.
-// Empty id authorizes nobody (auth.ts) — the redacted snapshot fails closed.
 
 
 function isRissOrOwner(ctx: Ctx): boolean {
@@ -38,20 +36,18 @@ function requireRissOrOwner(ctx: Ctx) {
 // Journey map + merge guards live in ./progression (card 03).
 
 /**
- * One-time move of Dayne's seven supplied photos into blob storage.
- * Runs only on an authorized (Riss/owner) load and only when no photo
- * rows exist at all, so owner removals/replacements are never undone.
- * The images live server-side; clients only ever receive gated blob URLs.
+ * All photos were removed (Dayne, 2027-01-01) — seed bytes
+ * deleted, no photo serving or upload actions remain, and
+ * memories bloom abstractly from fragments. Purge any stored
+ * photo rows and their blobs on load; removal only, no data
+ * exposed, so it runs on any load and is a no-op once clean.
  */
-async function ensurePhotos(ctx: Ctx) {
+async function purgeAllPhotos(ctx: Ctx) {
   const db = ctx.db<typeof schema>();
-  const existing = await db.select().from(schema.photos);
-  if (existing.length > 0) return;
-  for (const seed of SEED_PHOTOS) {
-    const key = `ily-photo-${seed.slot}-seed.jpg`;
-    const bytes = Uint8Array.from(atob(seed.dataBase64), (c) => c.charCodeAt(0));
-    await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
-    await db.insert(schema.photos).values({ slot: seed.slot, blobKey: key, caption: seed.caption });
+  const rows = await db.select().from(schema.photos);
+  for (const row of rows) {
+    if (row.blobKey) await ctx.blobs.delete(row.blobKey).catch(() => undefined);
+    await db.delete(schema.photos).where(eq(schema.photos.slot, row.slot));
   }
 }
 
@@ -116,12 +112,12 @@ function upgradeStateOut(row: {
     balance: row.balance, creditHundredths: row.creditHundredths,
     lifetimeEarned: row.lifetimeEarned,
     lifetimeCreditHundredths: row.lifetimeCreditHundredths, tiers,
-    // Rows from before the sparkle existed: anyone who already
-    // socketed a tier or gathered a first tier's worth keeps
-    // the Prism they already know.
+    // No Prism menu or button until the Prism is found
+    // (Dayne, 2027-01-01): only tapping its shard unlocks it.
+    // Socketed tiers are proof it was found (pre-column rows);
+    // gathered Shimmer alone never reveals it.
     prismUnlocked: row.prismUnlocked === 1 ||
-      Object.values(tiers).some((tier) => tier > 0) ||
-      row.lifetimeEarned >= 5,
+      Object.values(tiers).some((tier) => tier > 0),
   };
 }
 
@@ -163,7 +159,7 @@ const answerShape = z.object({
 
 export const Actions = {
   getState: defineAction({
-    description: "Loads Riss's ILY world: journey progress, discovered places, photo fragments, answers, coupons, grown flowers and photo slots.",
+    description: "Loads Riss's ILY world: journey progress, discovered places, memory fragments, answers, coupons and grown flowers.",
     request: z.object({}),
     response: z.object({
       beat: z.number(), discovered: z.array(z.string()), fragments: z.array(z.string()),
@@ -171,7 +167,6 @@ export const Actions = {
       isOwner: z.boolean(), locked: z.boolean(),
       answers: z.array(answerShape), coupons: z.array(couponShape),
       grown: z.array(z.object({ id: z.number(), kind: z.string(), text: z.string(), colour: z.string(), createdAt: z.string() })),
-      photos: z.array(z.object({ slot: z.number(), url: z.string(), caption: z.string(), locked: z.boolean() })),
       contentOverrides: z.array(z.object({ ckey: z.string(), value: z.string(), enabled: z.boolean() })),
       progressionScenes: z.array(progressionSceneShape),
       progressionRoutes: z.array(progressionRouteShape),
@@ -180,10 +175,11 @@ export const Actions = {
       upgrades: upgradeStateShape,
     }),
     async handler(ctx) {
+      await purgeAllPhotos(ctx);
       if (!isRissOrOwner(ctx)) {
         return {
           beat: 0, discovered: [], fragments: [], finale: false, growth: 0, approachStep: 0,
-          isOwner: false, locked: true, answers: [], coupons: [], grown: [], photos: [],
+          isOwner: false, locked: true, answers: [], coupons: [], grown: [],
           contentOverrides: [], progressionScenes: [], progressionRoutes: [],
           astralJourney: { step: 0, progress: 0, fork: "", attempts: 0, reward: "", revisited: [], checkpoint: false },
           houseJourney: { room: 0, state: "{}", attempts: 0, completed: false, rainforestProgress: 0, wonderlandProgress: 0, volcanoProgress: 0, templeProgress: 0, wormholeDone: false, lavaLampFound: false, lavaHeat: 0 },
@@ -191,12 +187,10 @@ export const Actions = {
         };
       }
       const db = ctx.db<typeof schema>();
-      await ensurePhotos(ctx);
       const p = await ensureProgress(ctx);
       const ans = await db.select().from(schema.answers).orderBy(asc(schema.answers.id));
       const cps = await db.select().from(schema.coupons).orderBy(asc(schema.coupons.id));
       const gr = await db.select().from(schema.grown).orderBy(asc(schema.grown.id));
-      const ph = await db.select().from(schema.photos).orderBy(asc(schema.photos.slot));
       const overrides = await db.select().from(schema.devContent).orderBy(asc(schema.devContent.id));
       const progRoutes = await db.select().from(schema.progressionRoutes)
         .orderBy(asc(schema.progressionRoutes.id));
@@ -207,15 +201,9 @@ export const Actions = {
         .where(eq(schema.houseJourney.id, 1));
       const prog = await db.select().from(schema.progressionScenes)
         .orderBy(asc(schema.progressionScenes.sortOrder), asc(schema.progressionScenes.id));
-      // Explicit deepest-chamber slots (5, 6) never expose a URL here;
-      // unlockExplicit releases it only once all four fragments are gathered.
-      const photos = await Promise.all(ph.map(async (row) => ({
-        slot: row.slot, caption: row.caption,
-        locked: row.slot >= 5 && row.blobKey !== "",
-        url: row.slot >= 5 || !isRissOrOwner(ctx) ? "" : row.blobKey ? await ctx.blobs.getUrl(row.blobKey).catch(() => "") : "",
-      })));
+      const knownFragments = new Set(BEAT_FRAGMENTS.flat());
       return {
-        beat: p.beat, discovered: parseListStrict(p.discovered, "progress.discovered"), fragments: parseListStrict(p.fragments, "progress.fragments"),
+        beat: p.beat, discovered: parseListStrict(p.discovered, "progress.discovered"), fragments: parseListStrict(p.fragments, "progress.fragments").filter((f) => knownFragments.has(f)),
         finale: p.finale === 1, growth: p.growth,
         approachStep: approachProgressFromHundredths(p.approachStep),
         isOwner: isOwner(ctx), locked: false,
@@ -232,7 +220,6 @@ export const Actions = {
           redeemedAt: c.redeemedAt ? c.redeemedAt.toISOString() : null,
         })),
         grown: gr.map((g) => ({ id: g.id, kind: g.kind, text: g.text, colour: g.colour, createdAt: g.createdAt.toISOString() })),
-        photos,
         contentOverrides: overrides.map((o) => ({ ckey: o.ckey, value: o.value, enabled: o.enabled === 1 })),
         // Drafts/refinements are Dayne's workshop: Riss only receives
         // accepted connector/crossroad scenes she can actually travel.
@@ -284,7 +271,7 @@ export const Actions = {
   }),
 
   saveProgress: defineAction({
-    description: "Saves journey progress: current beat, discovered locations, collected photo fragments and finale state.",
+    description: "Saves journey progress: current beat, discovered locations, collected memory fragments and finale state.",
     request: z.object({
       beat: z.number().int().min(0).max(11),
       discovered: z.array(z.string().max(40)).max(20),
@@ -296,7 +283,6 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      await ensurePhotos(ctx);
       const p = await ensureProgress(ctx);
       // Strict parse: corrupt stored progress fails loudly here and the
       // original value is preserved (never overwritten with false-empty).
@@ -432,27 +418,6 @@ export const Actions = {
     },
   }),
 
-  unlockExplicit: defineAction({
-    description: "Releases a deepest-chamber memory only when all four of its fragments have been gathered; otherwise returns nothing.",
-    request: z.object({ slot: z.number().int().min(5).max(6) }),
-    response: z.object({ unlocked: z.boolean(), url: z.string() }),
-    async handler(ctx, args) {
-      if (!isRissOrOwner(ctx)) return { unlocked: false, url: "" };
-      const db = ctx.db<typeof schema>();
-      await ensurePhotos(ctx);
-      const p = await ensureProgress(ctx);
-      const fragments = new Set(parseList(p.fragments));
-      const complete = [0, 1, 2, 3].every((q) => fragments.has(`p${args.slot}-${q}`));
-      if (!complete) return { unlocked: false, url: "" };
-      const rows = await db.select().from(schema.photos).where(eq(schema.photos.slot, args.slot));
-      const row = rows[0];
-      if (row && !row.blobKey) return { unlocked: true, url: "" };
-      const url = row?.blobKey ? await ctx.blobs.getUrl(row.blobKey).catch(() => "") : "";
-      await log(ctx, "discovery", `The deepest chamber crystal ${args.slot - 4} was deliberately opened.`);
-      return { unlocked: true, url };
-    },
-  }),
-
   getJournal: defineAction({
     description: "Owner-only gardener's journal: full log of discoveries, answers, coupons and things Riss grew back.",
     request: z.object({}),
@@ -467,53 +432,7 @@ export const Actions = {
     },
   }),
 
-  setPhoto: defineAction({
-    description: "Owner-only: uploads or replaces one of the seven photo memory slots (compressed JPEG from the browser).",
-    request: z.object({
-      slot: z.number().int().min(0).max(6),
-      dataBase64: z.string().min(100).max(4_000_000),
-      caption: z.string().max(200),
-    }),
-    response: okResponse,
-    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
-      if (!isOwner(ctx)) throw new Error("Only Dayne can tend the photo memories.");
-      const db = ctx.db<typeof schema>();
-      const key = `ily-photo-${args.slot}-${Date.now()}.jpg`;
-      const bytes = Uint8Array.from(atob(args.dataBase64), (c) => c.charCodeAt(0));
-      await ctx.blobs.put(key, bytes, { contentType: "image/jpeg" });
-      const existing = await db.select().from(schema.photos).where(eq(schema.photos.slot, args.slot));
-      if (existing[0]) {
-        await ctx.blobs.delete(existing[0].blobKey).catch(() => undefined);
-        await db.update(schema.photos).set({ blobKey: key, caption: args.caption, updatedAt: new Date() })
-          .where(eq(schema.photos.slot, args.slot));
-      } else {
-        await db.insert(schema.photos).values({ slot: args.slot, blobKey: key, caption: args.caption });
-      }
-      await log(ctx, "photo", `Dayne planted a photo in memory slot ${args.slot + 1}${args.caption ? `: ${args.caption}` : ""}.`);
-      ctx.invalidateQueries();
-      return { ok: true };
-    },
-  }),
 
-  removePhoto: defineAction({
-    description: "Owner-only: removes one couple-photo memory slot, returning it to its abstract memory scene.",
-    request: z.object({ slot: z.number().int().min(0).max(6) }),
-    response: okResponse,
-    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
-      if (!isOwner(ctx)) throw new Error("Only Dayne can tend the photo memories.");
-      const db = ctx.db<typeof schema>();
-      const existing = await db.select().from(schema.photos).where(eq(schema.photos.slot, args.slot));
-      if (existing[0]?.blobKey) await ctx.blobs.delete(existing[0].blobKey).catch(() => undefined);
-      if (existing[0]) {
-        await db.update(schema.photos).set({ blobKey: "", caption: "", updatedAt: new Date() })
-          .where(eq(schema.photos.slot, args.slot));
-      } else {
-        await db.insert(schema.photos).values({ slot: args.slot, blobKey: "", caption: "" });
-      }
-      ctx.invalidateQueries();
-      return { ok: true };
-    },
-  }),
 
   devLog: defineAction({
     description: "Owner-only: logs a Dev drawer action in the gardener's journal.",
@@ -625,35 +544,9 @@ export const Actions = {
     },
   }),
 
-  devSwapPhotos: defineAction({
-    description: "Owner-only Dev drawer: swaps two photo memory slots (reorder), journal-logged.",
-    request: z.object({
-      a: z.number().int().min(0).max(6),
-      b: z.number().int().min(0).max(6),
-    }),
-    response: okResponse,
-    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
-      if (!isOwner(ctx)) throw new Error("Dev drawer is Dayne's alone.");
-      const db = ctx.db<typeof schema>();
-      await ensurePhotos(ctx);
-      const rows = await db.select().from(schema.photos);
-      const rowA = rows.find((r) => r.slot === args.a);
-      const rowB = rows.find((r) => r.slot === args.b);
-      if (!rowA || !rowB) throw new Error("Both photo slots must exist to swap.");
-      await db.batch([
-        db.update(schema.photos).set({ blobKey: rowB.blobKey, caption: rowB.caption, updatedAt: new Date() })
-          .where(eq(schema.photos.slot, args.a)),
-        db.update(schema.photos).set({ blobKey: rowA.blobKey, caption: rowA.caption, updatedAt: new Date() })
-          .where(eq(schema.photos.slot, args.b)),
-      ]);
-      await log(ctx, "dev", `Dev drawer swapped photo slots ${args.a + 1} and ${args.b + 1}.`);
-      ctx.invalidateQueries();
-      return { ok: true };
-    },
-  }),
 
   devTests: defineAction({
-    description: "Owner-only Dev drawer: runs server-side gate checks (identity, photo gating, non-owner dev rejection) and returns pass/fail details.",
+    description: "Owner-only Dev drawer: runs server-side gate checks (identity, no stored photos, non-owner dev rejection) and returns pass/fail details.",
     request: z.object({}),
     response: z.object({
       results: z.array(z.object({ name: z.string(), pass: z.boolean(), detail: z.string() })),
@@ -681,11 +574,11 @@ export const Actions = {
         !viewerIsRissOrOwner({ source: "peer", museId: RISS_MUSE_ID }, RISS_MUSE_ID) === false &&
         ({ isOwner: false } as ViewerLike)?.isOwner !== true,
         "Every dev* action checks isOwner(ctx) first; Riss passes the garden gate but not the owner gate.");
-      const ph = await db.select().from(schema.photos).orderBy(asc(schema.photos.slot));
-      const explicit = ph.filter((p) => p.slot >= 5);
-      check("Explicit photos gated in getState",
-        explicit.every((p) => p.slot >= 5),
-        `Slots 6-7 (${explicit.length} rows) never expose a URL in getState; unlockExplicit requires all four fragments.`);
+      await purgeAllPhotos(ctx);
+      const ph = await db.select().from(schema.photos);
+      check("No stored photos",
+        ph.length === 0,
+        `All photos removed (${ph.length} photo rows); purgeAllPhotos deletes any leftovers and their blobs on load.`);
       const p = await ensureProgress(ctx);
       const fragments = parseList(p.fragments);
       check("Progress row readable", p.id === 1,
@@ -1304,7 +1197,7 @@ export const Actions = {
   }),
 
   resetWorld: defineAction({
-    description: "Owner-only: resets the whole ILY journey, answers, coupons and grown things so Riss can discover it fresh. Photos and Shimmer upgrades are kept.",
+    description: "Owner-only: resets the whole ILY journey, answers, coupons and grown things so Riss can discover it fresh. Shimmer upgrades are kept.",
     request: z.object({}),
     response: okResponse,
     async handler(ctx): Promise<z.infer<typeof okResponse>> {

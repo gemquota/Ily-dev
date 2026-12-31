@@ -12,7 +12,7 @@ describe("mergeProgressClaim", () => {
   test("direct call cannot unlock unreached fragments/locations", () => {
     const merged = mergeProgressClaim(fresh, {
       beat: 1, discovered: ["stars", "house", "garden"],
-      fragments: ["p6-3", "p4-3", "p2-0"], finale: false,
+      fragments: ["p3-3", "p4-3", "p2-0"], finale: false,
     });
     expect(merged.fragments).toEqual(["p0-0", "p2-0"]);
     expect(merged.discovered).toEqual(["seed", "garden"]);

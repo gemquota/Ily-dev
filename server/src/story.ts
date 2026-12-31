@@ -157,7 +157,6 @@ export const STORY_STAGES: readonly StoryStage[] = [
       cue("reef-memories-coupons", "beat-9", "Beat 10 · Coupon fireflies", "beat-9-narration", "beat 10 puzzle", "Fireflies have escaped into the reef, and every one of them is carrying paperwork."),
       cue("reef-memories-coupons", "visit-reef", "The Pink Reef", "visit-reef", "visit the reef", "under the glitter, still home."),
       cue("reef-memories-coupons", "memories", "Memory Constellation", "memories-open", "memory constellation opened", "us, gathered piece by piece."),
-      cue("reef-memories-coupons", "explicit", "Deepest chamber", "explicit-open", "deepest-chamber crystal opened", "for your eyes only, my love."),
       cue("reef-memories-coupons", "coupons", "Coupon Tree", "coupons-open", "coupon tree opened", "legally binding in the jurisdiction of us."),
       cue("reef-memories-coupons", "journal", "Gardener's Journal", "journal-open", "journal opened", "everything, written down for her."),
       cue("reef-memories-coupons", "endless-question", "Endless Question", "endless-question-open", "endless question opened", "one more question, forever."),

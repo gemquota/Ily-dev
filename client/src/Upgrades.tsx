@@ -65,11 +65,11 @@ export interface UpgradeStateView {
  *
  * One new thing per stage: Prism · Astral Map · Teleporter ·
  * Terrarium · Wonderland · Lil' Lava Lamp · Log · Nothing ·
- * Photo Album.
+ * Memory Album.
  */
 export const STAGE_OBJECTS = [
   "Prism", "Astral Map", "Teleporter", "Terrarium",
-  "Wonderland", "Lil' Lava Lamp", "Log", "Nothing", "Photo Album",
+  "Wonderland", "Lil' Lava Lamp", "Log", "Nothing", "Memory Album",
 ] as const;
 
 /** Branch arm angles (deg, 0 = up, clockwise): six spokes;

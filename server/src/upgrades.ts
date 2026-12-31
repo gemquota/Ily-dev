@@ -55,15 +55,15 @@ export const LENS_DEF = {
   effect: "The Prism becomes a lens: the whole talent tree is revealed (until now only each branch's next talent showed), and you can see the value every tap earns — award, bonus %, Shimmer credit — and your streak.",
 } as const;
 
-/** Development default (Dayne): while ILY is being built, the
- *  Lens is on by default for the owner — full tree, earning
+/** Development default (Dayne): while ILY was being built, the
+ *  Lens was on by default for the owner — full tree, earning
  *  values and the streak visible without buying it, and branch
- *  purchases allowed before the sparkle unlock. Nothing is
- *  persisted or charged for the Lens itself; set this false
- *  for release so the Lens is earned/fitted as designed.
- *  Non-owner viewers still unlock Prism and fit the Lens
- *  normally. Shared client/server so both agree. */
-export const LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT = true;
+ *  purchases allowed before the sparkle unlock. Nothing was
+ *  persisted or charged for the Lens itself. Set false for
+ *  release (2027-01-01, dev UI hidden) so the Lens is
+ *  earned/fitted as designed for everyone, owner included.
+ *  Shared client/server so both agree. */
+export const LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT: boolean = false;
 
 export const UPGRADE_COSTS = [5, 15, 40] as const;
 

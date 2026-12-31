@@ -303,9 +303,9 @@ export const DESTINATIONS: ProgDestination[] = [
   },
   {
     id: "memories", title: "Memory Constellation", area: "Inside the Heart", stage: "Reef, Memories & Coupons",
-    purpose: "Photo fragments assemble into memories; deepest chamber deliberate-open only.",
-    scenes: [sc("memories", "Memory constellation", "memories", "Assemble fragments; gated photos.",
-      ["Gather fragments", "Assemble", "Deliberate open (deepest)"], "assemble")],
+    purpose: "Fragments assemble into memories.",
+    scenes: [sc("memories", "Memory constellation", "memories", "Assemble fragments into abstract memories.",
+      ["Gather fragments", "Assemble", "Complete"], "assemble")],
   },
   {
     id: "coupons", title: "Coupon Tree", area: "Inside the Heart", stage: "Reef, Memories & Coupons",
@@ -839,7 +839,7 @@ const ROUTE_COPY: Record<string, { title: string; purpose: string; opening: stri
     interaction: "breathing hold",
   },
   "fragment trail": {
-    title: "Fragment Trail", purpose: "Follow a trail of photo fragments between Destinations.",
+    title: "Fragment Trail", purpose: "Follow a trail of memory fragments between Destinations.",
     opening: "pieces of us", beats: ["Tap each fragment", "Trail brightens", "Arrive"],
     interaction: "fragment trail",
   },
