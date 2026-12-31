@@ -122,11 +122,14 @@ export const DEV_REPO = {
    buttons hidden, Prism menu/button only once found, and all
    photos removed, is dev 0.19.34. Prism reset to unfound
    (migration 0019 clears upgrade_state), is dev 0.19.35.
+   Fresh start at the tiny red dot (one-time local journey
+   epoch clear + migration 0020 resets stored progress), is
+   dev 0.19.36.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.34";
-const DEV_VERSION_CORE = "0.19.35";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.35";
+const DEV_VERSION_CORE = "0.19.36";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =

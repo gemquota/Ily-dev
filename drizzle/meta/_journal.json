@@ -134,6 +134,13 @@
       "when": 1798727344305,
       "tag": "0019_reset_prism",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798730489120,
+      "tag": "0020_fresh_start_red_dot",
+      "breakpoints": true
     }
   ]
 }

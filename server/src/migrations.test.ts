@@ -25,7 +25,7 @@ const tables = (db: Database) =>
 
 describe("drizzle migrations", () => {
   test("fresh install: all migrations apply, core tables exist", () => {
-    expect(files.length).toBe(19);
+    expect(files.length).toBe(20);
     const db = new Database(":memory:");
     for (const f of files) apply(db, f);
     for (const t of ["progress", "answers", "coupons", "photos", "sync_runs",
@@ -39,8 +39,12 @@ describe("drizzle migrations", () => {
     apply(db, files[0]!); apply(db, files[1]!); // through world tables (progress)
     db.exec("INSERT INTO progress (id, beat, updated_at) VALUES (1, 3, 0)");
     for (const f of files.slice(2)) apply(db, f);
-    const row = db.query("SELECT beat FROM progress WHERE id=1").get() as { beat: number };
-    expect(row.beat).toBe(3);
+    // The row survives; migration 0020 (fresh start at the red
+    // dot, Dayne 2027-01-01) intentionally resets its progress.
+    const row = db.query("SELECT beat, approach_step FROM progress WHERE id=1").get() as
+      { beat: number; approach_step: number };
+    expect(row.beat).toBe(0);
+    expect(row.approach_step).toBe(0);
     db.close();
   });
   test("rollback: failed migration in a transaction leaves prior state intact", () => {

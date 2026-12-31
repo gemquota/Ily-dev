@@ -4,6 +4,18 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.36 — 2027-01-01
+
+- Fresh start at the tiny red dot (Dayne): saved development
+  journey state resumed the opening mid-Surgery. A one-time
+  local epoch (`ily-fresh-start-2027-01-01`, cleared before any
+  component reads storage) removes approach/surgery/checkpoint/
+  astral/house/chain/lava/shimmer-pending keys per device, and
+  migration `0020_fresh_start_red_dot` resets the stored
+  progress/astral/house rows, answers, coupons, grown things
+  and upgrade state. Progress made from this build on saves
+  and resumes normally; dev tuning/snapshots/sync state stay.
+
 ## vD:0.19.35 — 2027-01-01
 
 - Prism reset (Dayne): migration `0019_reset_prism` clears the

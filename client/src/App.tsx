@@ -50,6 +50,37 @@ const FIELDS = actionFields<typeof Actions>();
    flag to bring it all back. The Gardener's Journal stays. */
 const SHOW_DEV_UI: boolean = false;
 
+/* Fresh start (Dayne, 2027-01-01): the tiny red dot is the
+   start. Saved journey state from development resumed the
+   opening mid-Surgery (approach progress at the cap), so a
+   one-time epoch clears every local journey key before any
+   component reads them; migration 0020 does the same to the
+   stored rows. Runs once per device — progress made after
+   this build saves and resumes normally. Dev tuning,
+   snapshots and sync state are not journey state and stay. */
+const FRESH_START_EPOCH_KEY = "ily-fresh-start-2027-01-01";
+try {
+  if (!window.localStorage.getItem(FRESH_START_EPOCH_KEY)) {
+    for (const key of [
+      "ily-approach-step",
+      "ily-surgery-deaths",
+      "ily-surgery-failures",
+      "ily-checkpoint",
+      "ily-astral-journey",
+      "ily-astral-nav",
+      "ily-house-journey",
+      "ily-rainforest-progress",
+      "ily-wonderland-progress",
+      "ily-lava-lamp-found",
+      "ily-lava-heat",
+      "ily-shimmer-pending",
+    ]) {
+      window.localStorage.removeItem(key);
+    }
+    window.localStorage.setItem(FRESH_START_EPOCH_KEY, "1");
+  }
+} catch { /* storage unavailable: the stored rows still reset */ }
+
 type State = ApiResponse<typeof api, "getState">;
 type CouponRow = State["coupons"][number];
 
