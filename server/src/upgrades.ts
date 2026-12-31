@@ -307,24 +307,31 @@ export function upgradePacing(): UpgradePacing {
   let taps = 0;
   let credit = 0;
   let firstUnlockTap = 0;
+  // Dark-room tap scale x2 (Dayne, 2027-01-01): base and every
+  // tap-count factor double in the dark room only, so the
+  // reference run halves (~194 -> ~97 taps, first tier ~tap
+  // 18) while Shimmer minted per full run is unchanged.
+  const scale = 2;
   while (progress < 360 && taps < 10000) {
     taps += 1;
+    const scaledTaps = taps * scale;
     const roaming = progress >= 14 && progress < 118;
     const percent =
       (roaming ? expectedBounce : 0) +
-      soft(34, Math.min(160, taps) + Math.max(0, taps - 160), 90) +
-      soft(33, Math.floor(taps / 20), 6) +
-      soft(33, 3 * taps - 1, 150);
-    const milestone = taps >= 200 ? 2 : taps >= 100 ? 1.5
-      : taps >= 50 ? 1.25 : 1;
-    const bonusProgress = meanBase * percent / 100;
+      soft(34, Math.min(160, scaledTaps) +
+        Math.max(0, scaledTaps - 160), 90) +
+      soft(33, Math.floor(scaledTaps / 20), 6) +
+      soft(33, 3 * scaledTaps - 1, 150);
+    const milestone = scaledTaps >= 200 ? 2 : scaledTaps >= 100 ? 1.5
+      : scaledTaps >= 50 ? 1.25 : 1;
+    const bonusProgress = meanBase * scale * percent / 100;
     credit += bonusProgress;
     if (!firstUnlockTap &&
         credit >= UPGRADE_COSTS[0] * BONUS_PROGRESS_PER_SHIMMER) {
       firstUnlockTap = taps;
     }
     progress += Math.round(
-      (meanBase + bonusProgress) * milestone * 100) / 100;
+      (meanBase * scale + bonusProgress) * milestone * 100) / 100;
   }
   // Bounce I sockets free with the Prism; the other five
   // skills cost SKILL_COST per facet sparkle.

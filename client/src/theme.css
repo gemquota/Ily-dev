@@ -151,6 +151,8 @@ button {
   animation: ily-narration 3.6s ease-in-out forwards;
   transition: opacity .45s ease-in-out, transform .45s ease-in-out;
 }
+/* Dark-room opening messages last twice as long (7.2s). */
+.ily-narration-long { animation-duration: 7.2s; }
 .ily-narration-out {
   animation: none;
   opacity: 0;

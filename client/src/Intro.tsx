@@ -20,7 +20,8 @@ import {
   forcepsMarkerStates, glintEnvelope, glintTargetTool, seamGlints,
 } from "./surgeryGuidance";
 import {
-  APPROACH_KEYBOARD_AWARD, APPROACH_TARGET_RINGS, approachAwardForDistance,
+  APPROACH_KEYBOARD_AWARD, APPROACH_TARGET_RINGS, DARK_ROOM_TAP_SCALE,
+  approachAwardForDistance,
   approachAwardWithBonuses, approachTargetDiameterPx,
   emptyApproachAwardCounts, emptyApproachTelemetry, normalizeApproachProgress,
   type ApproachTelemetry,
@@ -686,10 +687,10 @@ export function Intro({
   const noiseRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null);
   const [hint, setHint] = useState("");
   const [narrationCues, setNarrationCues] = useState<
-    { key: number; text: string; out: boolean; cueId?: string }[]
+    { key: number; text: string; out: boolean; cueId?: string; long?: boolean }[]
   >([]);
   const narrationCuesRef = useRef<
-    { key: number; text: string; out: boolean; cueId?: string }[]>([]);
+    { key: number; text: string; out: boolean; cueId?: string; long?: boolean }[]>([]);
   const shownStoryCues = useRef(new Set<string>());
   const narrationKeyRef = useRef(0);
   const narrationTimersRef = useRef(new Map<number, number>());
@@ -889,7 +890,7 @@ export function Intro({
   /* Opening narration: at most two layers exist briefly while the old
      line crossfades out under the new one; neither can stack further. */
   const setNarrationCuesBoth = (
-    next: { key: number; text: string; out: boolean; cueId?: string }[],
+    next: { key: number; text: string; out: boolean; cueId?: string; long?: boolean }[],
   ) => {
     narrationCuesRef.current = next;
     setNarrationCues(next);
@@ -902,16 +903,19 @@ export function Intro({
       setNarrationCuesBoth(narrationCuesRef.current.filter((cue) => cue.key !== key));
     }, delay));
   };
-  const showNarration = (text: string, cueId?: string) => {
+  // Dark-room (opening) messages last twice as long (Dayne,
+  // 2027-01-01): 7.3s removal + the ily-narration-long 7.2s
+  // fade, vs 3.65s/3.6s for every later stage's cue.
+  const showNarration = (text: string, cueId?: string, long = false) => {
     const key = narrationKeyRef.current + 1;
     narrationKeyRef.current = key;
     const previous = narrationCuesRef.current[narrationCuesRef.current.length - 1];
     if (previous) scheduleNarrationRemoval(previous.key, 500);
     setNarrationCuesBoth([
       ...(previous ? [{ ...previous, out: true }] : []),
-      { key, text, out: false, cueId },
+      { key, text, out: false, cueId, long },
     ]);
-    scheduleNarrationRemoval(key, 3650);
+    scheduleNarrationRemoval(key, long ? 7300 : 3650);
   };
   const fadeNarrationOut = () => {
     const next = narrationCuesRef.current.map((cue) => ({ ...cue, out: true }));
@@ -1353,7 +1357,11 @@ export function Intro({
     // Tracked even under reduced motion so the charge/frozen
     // progress bonuses pay identically without the visuals.
     const comboTotal = comboSnapshotRef.current?.().totalUnits ?? 0;
-    const holdWindowMs = rippleHoldWindowMs(comboTotal, fx.rippleHoldBonusMs);
+    // Dark-room tap scale (Dayne): required taps halved here
+    // only. The bar's hold window reads the scaled total so
+    // the ripple builds as it did at twice the tap count.
+    const scaledComboTotal = comboTotal * DARK_ROOM_TAP_SCALE;
+    const holdWindowMs = rippleHoldWindowMs(scaledComboTotal, fx.rippleHoldBonusMs);
     const prevStreak = scoringStreak.current;
     const rippleMerged = prevStreak !== null &&
       rippleMergesWithPrevious(
@@ -1365,10 +1373,13 @@ export function Intro({
         fx.chargeWeightBonusPerMergedTap
       : burst.rippleCount;
     // Drawn satellites cap at 5/6; scoring satellites don't.
+    // Satellites collect on the scaled streak (one per 10
+    // physical dark-room taps at the zero-upgrade step of 20).
+    const scaledStreakTaps = streakTaps * DARK_ROOM_TAP_SCALE;
     const rippleFrozen = rippleFrozenCount(
-      streakTaps, fx.frozenStepTaps, fx.frozenVisualMax);
+      scaledStreakTaps, fx.frozenStepTaps, fx.frozenVisualMax);
     const rippleFrozenScoring = rippleFrozenScoringCount(
-      streakTaps, fx.frozenStepTaps);
+      scaledStreakTaps, fx.frozenStepTaps);
     const consecutiveBounceHits = bounceHit
       ? (prevStreak?.consecutiveBounceHits ?? 0) + 1 : 0;
     const rippleHoldMs = holdWindowMs;
@@ -1382,13 +1393,14 @@ export function Intro({
     };
     // Soft caps pay on this tap: award = base ×
     // (1 + (bounce + bar + frozen + charge)%/100) × milestone.
-    const { award, bonus, bonusProgress } = approachAwardWithBonuses(baseAward, {
+    const { award, bonus, bonusProgress } = approachAwardWithBonuses(
+      baseAward * DARK_ROOM_TAP_SCALE, {
       bounceHit,
-      consecutiveBounceHits,
-      comboTotal,
-      streakTaps,
+      consecutiveBounceHits: consecutiveBounceHits * DARK_ROOM_TAP_SCALE,
+      comboTotal: scaledComboTotal,
+      streakTaps: scaledStreakTaps,
       frozenCount: rippleFrozenScoring,
-      charge: rippleCharge,
+      charge: rippleCharge * DARK_ROOM_TAP_SCALE,
       bounceTauHits: fx.bounceTauHits,
       barCeilingPercent: fx.barCeilingPercent,
       barTauUnits: fx.barTauUnits,
@@ -1400,12 +1412,13 @@ export function Intro({
     // Shimmer currency: bonus-percent progress fills the meter
     // (the milestone multiplier does not mint).
     const creditHundredths = shimmerCreditHundredths({
-      baseAward, award, bonusProgress,
+      baseAward: baseAward * DARK_ROOM_TAP_SCALE, award, bonusProgress,
       earningsMultiplier: fx.shimmerEarningsMultiplier,
     });
     if (creditHundredths > 0) shimmerCreditRef.current?.(creditHundredths);
     earningRef.current?.({
-      award, baseAward, bonusPercent: bonus.totalPercent,
+      award, baseAward: baseAward * DARK_ROOM_TAP_SCALE,
+      bonusPercent: bonus.totalPercent,
       creditHundredths, streakTaps,
       milestoneMultiplier: bonus.milestoneMultiplier,
     });
@@ -1561,7 +1574,7 @@ export function Intro({
       requiredProgress: s.requiredSteps,
       physicalTaps: previousTelemetry.physicalTaps + (keyboardAward ? 0 : 1),
       lastAward: award,
-      lastBaseAward: baseAward,
+      lastBaseAward: baseAward * DARK_ROOM_TAP_SCALE,
       lastBonus: bonus,
       lastStreakTaps: streakTaps,
       lastBounceHit: bounceHit,
@@ -1614,7 +1627,7 @@ export function Intro({
         : cue.text;
       if (overrideText) {
         setHint("");
-        showNarration(overrideText, `opening-original-${cue.index + 1}`);
+        showNarration(overrideText, `opening-original-${cue.index + 1}`, true);
       }
     }
     if (award > 0 && stagingFraction(s.pTarget) > 0.75) vibrate(5);
@@ -1653,7 +1666,11 @@ export function Intro({
   // multiplier and no Shimmer credit. Tapping the dot stays
   // the primary way progress and Shimmer are earned; the ball
   // is an extra activity interspersed with it.
-  const awardBallBonus = (amount: number) => {
+  const awardBallBonus = (rawAmount: number) => {
+    // Dark-room tap scale: hoop/direct-hit bonuses double with
+    // every other dark-room award (constants stay the unscaled
+    // design values).
+    const amount = rawAmount * DARK_ROOM_TAP_SCALE;
     const s = st.current;
     if (s.phase !== "approach" || s.step >= s.requiredSteps) return;
     s.step = normalizeApproachProgress(s.step + amount, s.requiredSteps);
@@ -4131,7 +4148,7 @@ export function Intro({
                 key={cue.key}
                 data-opening-narration={cue.out ? "out" : "in"}
                 data-story-cue={cue.cueId ?? ""}
-                className={`ily-narration ${cue.out ? "ily-narration-out" : ""} absolute inset-0 flex items-center justify-center text-center font-medium tracking-[0.06em] ${phase === "white" ? "text-[#3b1454]" : "text-pink-50/90"}`}
+                className={`ily-narration ${cue.long ? "ily-narration-long" : ""} ${cue.out ? "ily-narration-out" : ""} absolute inset-0 flex items-center justify-center text-center font-medium tracking-[0.06em] ${phase === "white" ? "text-[#3b1454]" : "text-pink-50/90"}`}
                 style={{
                   fontSize: "clamp(17px, 2.2vw, 24px)",
                   textShadow: phase === "white" ? "none"

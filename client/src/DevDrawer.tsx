@@ -925,17 +925,17 @@ export function DevDrawer(props: DevDrawerProps) {
             Math.abs(orbitDot.orbitTargetAngle -
               BALL_ORBIT_STEP_RADIANS) < 1e-12 &&
             Math.abs(BALL_ORBIT_STEP_RADIANS -
-              Math.PI * 2 / 10) < 1e-12;
+              Math.PI * 2 / 5) < 1e-12;
           stepBouncyDot(orbitDot, 1 / 60, 390, 844, r, 55,
             { roaming: true, returning: false, reduced: false });
           const orbitEases = orbitDot.orbitAngle > 0 &&
             orbitDot.orbitAngle < orbitDot.orbitTargetAngle;
-          for (let i = 0; i < 9; i++) advanceBouncyDotOrbit(orbitDot);
+          for (let i = 0; i < 4; i++) advanceBouncyDotOrbit(orbitDot);
           const orbitFull =
             Math.abs(orbitDot.orbitTargetAngle - Math.PI * 2) < 1e-12;
           // One more floating dot per successful tap: ten taps
           // ring the ball with ten dots.
-          const orbitDotsFull = orbitDot.orbitDotCount === 10;
+          const orbitDotsFull = orbitDot.orbitDotCount === 5;
           resetBouncyDotOrbit(orbitDot);
           const orbitOk = orbitOneStep && orbitEases && orbitFull &&
             orbitDotsFull &&
@@ -1015,8 +1015,8 @@ export function DevDrawer(props: DevDrawerProps) {
           const hoops = ballHoops(390, 844, { entrance01: 1, bob: false });
           const cycle1 = ballHoops(390, 844, { cycle: 1, entrance01: 1, bob: false });
           const cycle2 = ballHoops(390, 844, { cycle: 2, entrance01: 1, bob: false });
-          const geometryOk = BALL_HOOP_TAPS_TO_APPEAR === 10 &&
-            BALL_HOOP_COUNT === 2 && BALL_GONE_TAPS === 20 &&
+          const geometryOk = BALL_HOOP_TAPS_TO_APPEAR === 5 &&
+            BALL_HOOP_COUNT === 2 && BALL_GONE_TAPS === 10 &&
             BALL_HOOP_START_WIDTH_FRACTION === 0.47 &&
             BALL_HOOP_SHRINK_PER_CYCLE === 0.8 &&
             hoops.length === 2 &&
@@ -1359,11 +1359,11 @@ export function DevDrawer(props: DevDrawerProps) {
             sustained.every((a, i) => i === 0 ||
               a.averagePerTap > sustained[i - 1]!.averagePerTap) &&
             outsideMax.award === 0 && outsideMax.bonusProgress === 0 &&
-            reference.bonusAtTap100 === 71 &&
-            reference.milestoneAtTap100 === 1.5 &&
-            reference.newTaps >= 180 && reference.newTaps <= 192 &&
+            reference.bonusAtTap50 === 71 &&
+            reference.milestoneAtTap50 === 1.5 &&
+            reference.newTaps >= 90 && reference.newTaps <= 104 &&
             reference.newTaps < reference.oldTaps,
-          `award = base × (1 + bonus%/100) × milestone to hundredths, bonus = bounce + bar + frozen + charge, each saturating exponentially toward its ceiling (round(ceiling × (1 − e^(−raw/tau)))) and read after this tap lands. Zero upgrades ceilings bounce 100 + bar 34 + frozen 33 + charge 33 = +200% roaming / +100% late; max Prism doubles bar/frozen/charge (68/66/66) with smaller taus = +300% / +200% (saturation probes checked exactly). Bounce tau 35 consecutive hits (hits 1/5/10/20/35/50/100 → ${bounceSteps.join("/")}), 0 on miss, keyboard/thrown direct hits count. Bar tau 90 raw units (combo capped 160 + streak overflow; units 16/50/80/160 → ${barSteps[1]}/${barSteps[2]}/${barSteps[3]}/${barSteps[4]}%, streak 200/400 held → ${barOverflow[1]}/${barOverflow[2]}%). Frozen tau 6 satellites (1/2/5/10/20 → ${frozenSteps.slice(1).join("/")}; only 5 drawn). Charge tau 150 (charge 30/60/150/300/1200 → ${chargeSteps[1]}/${chargeSteps[2]}/${chargeSteps[3]}/${chargeSteps[4]}/${chargeSteps[6]}%). Milestones ×1.25/×1.5/×2 at streak 50/100/200. Base 0.60× old flat (0.66 first ring): sustained first-ring averages ${sustained.map((a) => `${a.averagePerTap.toFixed(2)}/tap over ${a.taps} (bonus +${a.bonusPercent}%)`).join(", ")} — rising toward the +100% late ceiling. Reference run (continuous taps, focus-mean aim, weight-3 charge, 85% roaming bounce hits at exact expectation +${expectedBouncePercent().toFixed(1)}%) takes ${reference.newTaps} taps vs ${reference.oldTaps.toFixed(1)} old flat, mean bonus +${reference.meanBonusPercent.toFixed(1)}%, +${reference.bonusAtTap100}% and ×${reference.milestoneAtTap100} by tap 100. Per focus: ${perFocus.join(" · ")}. Early/streak-breaking taps run slower on the cut base; sustained streaks run substantially faster. Same mechanics + Prism upgrades + Shimmer in astral, rainforest, Caldera and temple layers (signs/lamp +10% each on top).`);
+          `award = base × (1 + bonus%/100) × milestone to hundredths, bonus = bounce + bar + frozen + charge, each saturating exponentially toward its ceiling (round(ceiling × (1 − e^(−raw/tau)))) and read after this tap lands. Zero upgrades ceilings bounce 100 + bar 34 + frozen 33 + charge 33 = +200% roaming / +100% late; max Prism doubles bar/frozen/charge (68/66/66) with smaller taus = +300% / +200% (saturation probes checked exactly). Bounce tau 35 consecutive hits (hits 1/5/10/20/35/50/100 → ${bounceSteps.join("/")}), 0 on miss, keyboard/thrown direct hits count. Bar tau 90 raw units (combo capped 160 + streak overflow; units 16/50/80/160 → ${barSteps[1]}/${barSteps[2]}/${barSteps[3]}/${barSteps[4]}%, streak 200/400 held → ${barOverflow[1]}/${barOverflow[2]}%). Frozen tau 6 satellites (1/2/5/10/20 → ${frozenSteps.slice(1).join("/")}; only 5 drawn). Charge tau 150 (charge 30/60/150/300/1200 → ${chargeSteps[1]}/${chargeSteps[2]}/${chargeSteps[3]}/${chargeSteps[4]}/${chargeSteps[6]}%). Milestones ×1.25/×1.5/×2 at streak 50/100/200. Base 0.60× old flat (0.66 first ring): sustained first-ring averages ${sustained.map((a) => `${a.averagePerTap.toFixed(2)}/tap over ${a.taps} (bonus +${a.bonusPercent}%)`).join(", ")} — rising toward the +100% late ceiling. Reference run (continuous taps, focus-mean aim, weight-3 charge, 85% roaming bounce hits at exact expectation +${expectedBouncePercent().toFixed(1)}%) takes ${reference.newTaps} taps vs ${reference.oldTaps.toFixed(1)} old flat, mean bonus +${reference.meanBonusPercent.toFixed(1)}%, +${reference.bonusAtTap50}% and ×${reference.milestoneAtTap50} by tap 50 (dark-room tap scale x2: required dark-room taps halved, ~194 -> ~97; astral/chain tappers unscaled). Per focus: ${perFocus.join(" · ")}. Early/streak-breaking taps run slower on the cut base; sustained streaks run substantially faster. Same mechanics + Prism upgrades + Shimmer in astral, rainforest, Caldera and temple layers (signs/lamp +10% each on top).`);
       }
       check("Approach award does not multiply tap-combo",
         comboSegmentPercents(1).bottom === 5 &&
@@ -2277,8 +2277,8 @@ export function DevDrawer(props: DevDrawerProps) {
           shimmerCreditHundredths({
             baseAward: 1, award: 1.36, earningsMultiplier: 1.25,
           }) === 30 &&
-          pacing.firstUnlockTap >= 30 && pacing.firstUnlockTap <= 36 &&
-          pacing.tapsPerRun >= 180 && pacing.tapsPerRun <= 192 &&
+          pacing.firstUnlockTap >= 15 && pacing.firstUnlockTap <= 21 &&
+          pacing.tapsPerRun >= 90 && pacing.tapsPerRun <= 104 &&
           pacing.totalCost === 360 &&
           LENS_COST === 5 && zero.lens === false && maxed.lens === true &&
           LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT === true &&

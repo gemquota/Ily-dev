@@ -141,6 +141,13 @@
       "when": 1798730489120,
       "tag": "0020_fresh_start_red_dot",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1798732296195,
+      "tag": "0021_add_recipient_telemetry",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,29 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.37 — 2027-01-01
+
+- Dark-room required taps halved (Dayne): a dark-room tap
+  scale (x2) multiplies the base award and every tap-count
+  bonus factor in the opening approach only, so tap N pays
+  twice what tap 2N paid before — reference run ~194 -> 97
+  taps, 360-progress choreography/narration thresholds and
+  Shimmer per full run unchanged. Ball hoops after 5 taps
+  (orbit step 20%), ball gone 10 taps, hoop/direct-hit
+  bonuses doubled. Astral/rainforest/Wonderland/Caldera/
+  Temple required taps unchanged.
+- Dark-room messages last twice as long: opening narration
+  3.6s -> 7.2s fade (7.3s removal); later stages unchanged.
+- Recipient activity telemetry for the owner dashboard
+  (Gardener's Journal): active sessions, progress, last
+  activity, tap counter and a tap heatmap (migration 0021,
+  `recordTelemetry`/`getTelemetry`). Privacy: ILY gameplay
+  only — recording pauses while overlays/dev surfaces are
+  open, tap coordinates are bucketed into a 20x32 grid
+  client-side, owner-vs-recipient is derived server-side
+  from the verified viewer, and no muse ids or free text
+  are stored. Dashboard read is owner-only server-side.
+
 ## vD:0.19.36 — 2027-01-01
 
 - Fresh start at the tiny red dot (Dayne): saved development

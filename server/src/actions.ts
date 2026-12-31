@@ -1,5 +1,5 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import * as schema from "./schema";
 import { syncActions } from "./sync";
 import {
@@ -20,7 +20,7 @@ function isOwner(ctx: Ctx): boolean {
 }
 
 // Riss (Ann Anne), the intended recipient, by her verified connection id.
-const RISS_MUSE_ID = ""; // Redacted in the public source snapshot; set in the live Space only.
+const RISS_MUSE_ID = "";
 
 
 function isRissOrOwner(ctx: Ctx): boolean {
@@ -1193,6 +1193,119 @@ export const Actions = {
       }
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  recordTelemetry: defineAction({
+    description: "Records ILY gameplay activity for the owner dashboard: session presence, scene/progress snapshot, tap-count delta and bucketed tap-heatmap cells. Gameplay only — no ids or free text stored.",
+    request: z.object({
+      sessionId: z.string().trim().min(8).max(64),
+      scene: z.string().trim().max(40),
+      progress: z.string().trim().max(80),
+      tapDelta: z.number().int().min(0).max(1000),
+      cells: z.array(z.object({
+        scene: z.string().trim().max(40),
+        cellX: z.number().int().min(0).max(19),
+        cellY: z.number().int().min(0).max(31),
+        count: z.number().int().min(1).max(1000),
+      })).max(256),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      requireRissOrOwner(ctx);
+      const db = ctx.db<typeof schema>();
+      const viewerKind = isOwner(ctx) ? "owner" as const : "recipient" as const;
+      const now = new Date();
+      const existing = await db.select().from(schema.telemetrySessions)
+        .where(eq(schema.telemetrySessions.id, args.sessionId));
+      const row = existing[0];
+      // A session id first seen from one viewer kind stays that
+      // kind; a mismatched replay is dropped, never relabelled.
+      if (row && row.viewerKind !== viewerKind) return { ok: true };
+      if (row) {
+        await db.update(schema.telemetrySessions).set({
+          scene: args.scene, progress: args.progress,
+          tapCount: row.tapCount + args.tapDelta, lastSeenAt: now,
+        }).where(eq(schema.telemetrySessions.id, args.sessionId));
+      } else {
+        await db.insert(schema.telemetrySessions).values({
+          id: args.sessionId, viewerKind, scene: args.scene,
+          progress: args.progress, tapCount: args.tapDelta,
+          startedAt: now, lastSeenAt: now,
+        });
+      }
+      for (const cell of args.cells) {
+        const found = await db.select().from(schema.telemetryHeatmap)
+          .where(and(
+            eq(schema.telemetryHeatmap.viewerKind, viewerKind),
+            eq(schema.telemetryHeatmap.scene, cell.scene),
+            eq(schema.telemetryHeatmap.cellX, cell.cellX),
+            eq(schema.telemetryHeatmap.cellY, cell.cellY),
+          ));
+        const hit = found[0];
+        if (hit) {
+          await db.update(schema.telemetryHeatmap).set({
+            tapCount: hit.tapCount + cell.count, updatedAt: now,
+          }).where(eq(schema.telemetryHeatmap.id, hit.id));
+        } else {
+          await db.insert(schema.telemetryHeatmap).values({
+            viewerKind, scene: cell.scene, cellX: cell.cellX,
+            cellY: cell.cellY, tapCount: cell.count, updatedAt: now,
+          });
+        }
+      }
+      return { ok: true };
+    },
+  }),
+
+  getTelemetry: defineAction({
+    description: "Owner-only recipient activity dashboard: active sessions, progress, last activity, tap counter and tap heatmap (ILY gameplay only).",
+    request: z.object({}),
+    response: z.object({
+      now: z.string(),
+      activeRecipientSessions: z.number(),
+      recipientSessions: z.number(),
+      recipientTaps: z.number(),
+      lastRecipientActivityAt: z.string().nullable(),
+      sessions: z.array(z.object({
+        viewerKind: z.string(), scene: z.string(), progress: z.string(),
+        tapCount: z.number(), startedAt: z.string(), lastSeenAt: z.string(),
+        active: z.boolean(),
+      })),
+      heatmap: z.array(z.object({
+        scene: z.string(), cellX: z.number(), cellY: z.number(),
+        tapCount: z.number(),
+      })),
+    }),
+    async handler(ctx) {
+      if (!isOwner(ctx)) throw new Error("The activity dashboard is Dayne's alone.");
+      const db = ctx.db<typeof schema>();
+      const now = new Date();
+      const activeSince = now.getTime() - 90_000;
+      const sessions = await db.select().from(schema.telemetrySessions)
+        .orderBy(desc(schema.telemetrySessions.lastSeenAt));
+      const heatmap = await db.select().from(schema.telemetryHeatmap)
+        .where(eq(schema.telemetryHeatmap.viewerKind, "recipient"));
+      const recipient = sessions.filter((r) => r.viewerKind === "recipient");
+      return {
+        now: now.toISOString(),
+        activeRecipientSessions: recipient
+          .filter((r) => r.lastSeenAt.getTime() >= activeSince).length,
+        recipientSessions: recipient.length,
+        recipientTaps: recipient.reduce((n, r) => n + r.tapCount, 0),
+        lastRecipientActivityAt: recipient[0]
+          ? recipient[0].lastSeenAt.toISOString() : null,
+        sessions: sessions.slice(0, 50).map((r) => ({
+          viewerKind: r.viewerKind, scene: r.scene, progress: r.progress,
+          tapCount: r.tapCount, startedAt: r.startedAt.toISOString(),
+          lastSeenAt: r.lastSeenAt.toISOString(),
+          active: r.lastSeenAt.getTime() >= activeSince,
+        })),
+        heatmap: heatmap.map((r) => ({
+          scene: r.scene, cellX: r.cellX, cellY: r.cellY,
+          tapCount: r.tapCount,
+        })),
+      };
     },
   }),
 

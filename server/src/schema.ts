@@ -203,3 +203,35 @@ export const syncRuns = sqliteTable("sync_runs", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   completedAt: integer("completed_at", { mode: "timestamp_ms" }),
 });
+
+/* Recipient activity telemetry (Dayne, 2027-01-01): owner-only
+   dashboard of ILY gameplay activity — active sessions,
+   progress, last activity, tap counter, tap heatmap. Privacy:
+   gameplay only. No muse ids, no answer text, no free text;
+   viewer_kind is derived server-side from the verified viewer
+   (owner vs recipient), tap coordinates are bucketed into a
+   20x32 grid client-side before they are sent, and recording
+   pauses while any overlay/dev surface is open. */
+export const telemetrySessions = sqliteTable("telemetry_sessions", {
+  // Client-generated per-tab session id (sessionStorage).
+  id: text("id").primaryKey(),
+  viewerKind: text("viewer_kind", { enum: ["owner", "recipient"] })
+    .notNull().default("recipient"),
+  scene: text("scene").notNull().default(""),
+  progress: text("progress").notNull().default(""),
+  tapCount: integer("tap_count").notNull().default(0),
+  startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+  lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
+export const telemetryHeatmap = sqliteTable("telemetry_heatmap", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  viewerKind: text("viewer_kind", { enum: ["owner", "recipient"] })
+    .notNull().default("recipient"),
+  scene: text("scene").notNull().default(""),
+  // Grid cell: x 0..19, y 0..31 (normalised tap position).
+  cellX: integer("cell_x").notNull(),
+  cellY: integer("cell_y").notNull(),
+  tapCount: integer("tap_count").notNull().default(0),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});

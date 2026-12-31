@@ -23,6 +23,7 @@ import {
   lavaHeatAfterDecay, lavaHeatAfterTap,
 } from "../../server/src/lavaLamp";
 import { StoryNarration } from "./StoryNarration";
+import { TelemetryDashboard, useRecipientTelemetry } from "./Telemetry";
 import {
   Rainforest, RAINFOREST_TOTAL, WONDERLAND_TOTAL,
   rainforestSegment, wonderlandSegment,
@@ -1394,6 +1395,7 @@ export function App() {
   const [stage, setStage] = useState<Stage>("puzzle");
   const [qIdx, setQIdx] = useState(0);
   const [overlay, setOverlay] = useState<OverlayKind>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [mapReturnOverlay, setMapReturnOverlay] = useState<OverlayKind>(null);
   const [visitLoc, setVisitLoc] = useState<LocationId>("garden");
   const [tooltip, setTooltip] = useState<TooltipInfo | null>(null);
@@ -1575,6 +1577,30 @@ export function App() {
     queryKey: ["journal"],
     queryFn: () => api.getJournal({}),
     enabled: (overlay === "journal" || (SHOW_DEV_UI && devOpen)) && data?.isOwner === true,
+  });
+
+  // Recipient activity telemetry (owner dashboard in the
+  // journal): ILY gameplay only — pauses while any overlay or
+  // dev surface is open; see Telemetry.tsx for the privacy shape.
+  const telemetryScene = !introDone ? "opening" : stage;
+  const telemetryProgress = !introDone
+    ? `approach ${Math.round(liveApproachStep ?? data?.approachStep ?? 0)}/360 · astral ${Math.round(data?.astralJourney.progress ?? 0)}/160`
+    : stage === "house"
+      ? `room ${houseState.room}/9`
+      : stage === "rainforest"
+        ? `${Math.round(rainforestProgress)}/${RAINFOREST_TOTAL}`
+        : stage === "wonderland"
+          ? `${Math.round(wonderlandProgress)}/${WONDERLAND_TOTAL}`
+          : stage === "volcano"
+            ? `${Math.round(volcanoProgress)}/90`
+            : stage === "temple"
+              ? `${Math.round(templeProgress)}/90`
+              : `beat ${(beatIdx ?? 0) + 1}/${BEATS.length} · ${stage}`;
+  useRecipientTelemetry({
+    enabled: !!data && !data.locked && overlay === null && !activityOpen &&
+      !devOpen && !benchActive && !screenshotMode,
+    scene: telemetryScene,
+    progress: telemetryProgress,
   });
 
   const checkpoint = (data?.astralJourney.checkpoint ?? false) ||
@@ -2381,6 +2407,22 @@ export function App() {
           overrides={data?.contentOverrides ?? []}
         />
         {restartChrome}
+        {/* Owner-only recipient activity dashboard entry: visible
+            from the dark room too, not dev UI, never shown to
+            the recipient. */}
+        {data?.isOwner && !screenshotMode && (
+          <button type="button" data-tap-combo="exclude"
+            aria-label="Open recipient activity dashboard"
+            onClick={() => setActivityOpen(true)}
+            className="absolute bottom-safe-offset-2 left-2 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-pink-400/40 bg-black/60 text-base text-pink-200 transition active:scale-90">
+            ◉
+          </button>
+        )}
+        {activityOpen && data?.isOwner && (
+          <Overlay title="◉ Recipient activity" onClose={() => setActivityOpen(false)}>
+            <TelemetryDashboard />
+          </Overlay>
+        )}
         <TapComboLine engine={tapCombo.engine} reducedMotion={devParams.reducedMotion} />
       </div>
       {devChrome}
@@ -3593,6 +3635,8 @@ export function App() {
           <p className="mb-4 text-sm font-medium text-pink-100">
             Owner-only. Journey: {journeyHearts}/{BEATS.length} blooms · {fragments.size}/{ALL_FRAGMENT_IDS.length} fragments · {data.answers.filter((a) => !a.skipped).length} answers · {data.coupons.length} coupons bloomed.
           </p>
+
+          <TelemetryDashboard />
 
           <h3 className="font-display mb-2 text-lg font-bold text-white">Her favourites so far</h3>
           {data.answers.length === 0

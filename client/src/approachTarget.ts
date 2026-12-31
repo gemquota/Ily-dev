@@ -101,6 +101,23 @@ export const APPROACH_BULLSEYE_AWARD = 1.8;
 export const APPROACH_TARGET_AWARDS = [0, 0.12, 0.3, 0.6, 0.66, 1.8] as const;
 export type ApproachAward = (typeof APPROACH_TARGET_AWARDS)[number];
 
+/**
+ * Dark-room tap scale (Dayne, 2027-01-01: halve the required
+ * taps in the dark room only, messages last twice as long).
+ * The opening approach handler multiplies the base award AND
+ * every tap-count bonus factor (combo units, streak taps,
+ * frozen satellites via the scaled streak, charge, consecutive
+ * bounce hits) by this scale, so tap N of the dark room pays
+ * exactly twice what tap 2N paid before: progress after N taps
+ * matches the old progress after 2N taps, the 360-progress
+ * choreography and narration thresholds are untouched, and
+ * Shimmer minted over a full run is unchanged (twice the
+ * credit per tap, half the taps). Astral / rainforest /
+ * Wonderland / Caldera / Temple tappers do NOT apply the
+ * scale — their required taps are unchanged.
+ */
+export const DARK_ROOM_TAP_SCALE = 2;
+
 /* -------- soft-ceiling progress bonus (Dayne) -------- */
 
 /** Bounce soft ceiling percent (roaming target hits). The
@@ -454,10 +471,10 @@ export interface ApproachReferenceRun {
   newTaps: number;
   /** Mean bonus percent across the new run's taps. */
   meanBonusPercent: number;
-  /** Bonus percent at tap 100 (late: bar/frozen/charge). */
-  bonusAtTap100: number;
-  /** Milestone multiplier at tap 100 (×1.5). */
-  milestoneAtTap100: number;
+  /** Bonus percent at tap 50 (late: bar/frozen/charge). */
+  bonusAtTap50: number;
+  /** Milestone multiplier at tap 50 (×1.5 under the dark-room scale). */
+  milestoneAtTap50: number;
 }
 
 export interface ApproachSustainedAverage {
@@ -528,11 +545,10 @@ export function approachSustainedAverages(
  * at streak 50/100/200, and the roaming orb (progress 14–118
  * of 360) hit on 85% of taps, bounce counted at its exact
  * geometric-run expectation (expectedBouncePercent, ~+13.8%
- * averaged over roaming taps). Result: ~194 taps vs 255.3
- * old flat — a fully sustained streak finishes ~23% sooner,
- * which is the point of the higher ceilings; the 0.60 base
- * keeps early/streak-breaking pacing slower than the
- * hard-cap era rather than faster.
+ * averaged over roaming taps). Dark-room tap scale ×2
+ * (DARK_ROOM_TAP_SCALE) applies to the base and every
+ * tap-count factor, halving the old ~194-tap reference run
+ * to ~97 taps vs 255.3 old flat.
  */
 export function approachReferenceRun(
   basePerTap?: number,
@@ -551,36 +567,38 @@ export function approachReferenceRun(
   let progress = 0;
   let taps = 0;
   let bonusSum = 0;
-  let bonusAtTap100 = 0;
-  let milestoneAtTap100 = 1;
+  let bonusAtTap50 = 0;
+  let milestoneAtTap50 = 1;
+  const scale = DARK_ROOM_TAP_SCALE;
   while (progress < 360 && taps < 10000) {
     taps += 1;
+    const scaledTaps = taps * scale;
     const roaming = progress >= 14 && progress < 118;
     // 85% bounce-hit rate while roaming, as a fractional term.
     const bonus = approachBonus({
       bounceHit: false,
-      comboTotal: Math.min(160, taps),
-      streakTaps: taps,
-      frozenCount: Math.floor(taps / 20),
-      charge: 3 * taps,
+      comboTotal: Math.min(160, scaledTaps),
+      streakTaps: scaledTaps,
+      frozenCount: Math.floor(scaledTaps / 20),
+      charge: 3 * scaledTaps,
     });
     const totalPercent = bonus.totalPercent +
       (roaming ? expectedBouncePercent() : 0);
-    if (taps === 100) {
-      bonusAtTap100 = totalPercent;
-      milestoneAtTap100 = bonus.milestoneMultiplier;
+    if (taps === 50) {
+      bonusAtTap50 = totalPercent;
+      milestoneAtTap50 = bonus.milestoneMultiplier;
     }
     bonusSum += totalPercent;
     progress += Math.round(
-      meanBase * (1 + totalPercent / 100) *
+      meanBase * scale * (1 + totalPercent / 100) *
         bonus.milestoneMultiplier * 100) / 100;
   }
   return {
     oldTaps: 360 / meanOld,
     newTaps: taps,
     meanBonusPercent: bonusSum / taps,
-    bonusAtTap100,
-    milestoneAtTap100,
+    bonusAtTap50,
+    milestoneAtTap50,
   };
 }
 

@@ -292,14 +292,15 @@ export function bouncyDotPerspectiveTimeScale(y: number, H: number): number {
 }
 
 /** One counted ball tap moves its glowing orbit dot this far
- *  around the ball: 10% of a full circle (36°), so the ten
- *  taps that summon the hoops complete exactly one orbit. */
-export const BALL_ORBIT_STEP_RADIANS = (Math.PI * 2) / 10;
+ *  around the ball: 20% of a full circle (72°), so the five
+ *  taps that summon the hoops complete exactly one orbit
+ *  (dark-room taps halved, Dayne 2027-01-01). */
+export const BALL_ORBIT_STEP_RADIANS = (Math.PI * 2) / 5;
 
 /** Ball taps (bounce hits) after it unlocks before the two
  *  hoops rotate in. Normal dot tapping earns as usual; the
  *  hoops are a bonus break, not the earner. */
-export const BALL_HOOP_TAPS_TO_APPEAR = 10;
+export const BALL_HOOP_TAPS_TO_APPEAR = 5;
 /** Exactly two hoops: through both sends the ball away. */
 export const BALL_HOOP_COUNT = 2;
 /** First-cycle hoop diameter as a fraction of screen width:
@@ -311,7 +312,7 @@ export const BALL_HOOP_SHRINK_PER_CYCLE = 0.8;
  *  before it returns and the cycle repeats (Dayne: every
  *  20 taps, not 20 seconds). Counted approach taps while
  *  it is gone; dot tapping earns as normal meanwhile. */
-export const BALL_GONE_TAPS = 20;
+export const BALL_GONE_TAPS = 10;
 /** Hoop entrance: seconds spent rotating in from off screen. */
 export const BALL_HOOP_ENTRANCE_SECONDS = 1.1;
 /** Flat bonus progress for throwing through a hoop. Deliberately
@@ -482,7 +483,7 @@ export function createBouncyDot(W: number, H: number): BouncyDotState {
  *  circle behind it. Ten taps complete the circle. */
 export function advanceBouncyDotOrbit(dot: BouncyDotState): void {
   dot.orbitTargetAngle += BALL_ORBIT_STEP_RADIANS;
-  dot.orbitDotCount = Math.min(10, dot.orbitDotCount + 1);
+  dot.orbitDotCount = Math.min(5, dot.orbitDotCount + 1);
 }
 
 /** Fresh hoop cycle: the orbit dot returns to the top and

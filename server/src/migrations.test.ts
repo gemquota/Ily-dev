@@ -25,12 +25,13 @@ const tables = (db: Database) =>
 
 describe("drizzle migrations", () => {
   test("fresh install: all migrations apply, core tables exist", () => {
-    expect(files.length).toBe(20);
+    expect(files.length).toBe(21);
     const db = new Database(":memory:");
     for (const f of files) apply(db, f);
     for (const t of ["progress", "answers", "coupons", "photos", "sync_runs",
       "progression_scenes", "progression_routes", "astral_journey",
-      "house_journey", "upgrade_state", "dev_content", "grown"])
+      "house_journey", "upgrade_state", "dev_content", "grown",
+      "telemetry_sessions", "telemetry_heatmap"])
       expect(tables(db)).toContain(t);
     db.close();
   });
