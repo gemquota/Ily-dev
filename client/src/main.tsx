@@ -43,7 +43,7 @@ function HiddenScreen() {
         className="-mt-2 max-w-md text-lg leading-relaxed sm:text-xl"
         style={{ color: "var(--dim)" }}
       >
-        I made all of this for you. A whole world to wander — a dark room
+        I made this for you! A whole world to wander — a dark room
         that learns to glow, a star map, a house that bends, a terrarium
         rainforest, Wonderland, a tiny volcano, a temple — with puzzles that
         unfold into messages, quizzes about your favourites, IOU coupons for

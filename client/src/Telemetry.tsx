@@ -276,31 +276,6 @@ export function TelemetryDashboard() {
               );
             })}
           </div>
-          <h4 className="font-display mb-2 mt-5 text-base font-bold text-white">
-            Lander responses
-          </h4>
-          {data.responses.length === 0 ? (
-            <p className="text-sm font-semibold text-pink-300">
-              No responses saved yet.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {data.responses.map((r, i) => (
-                <li key={`${r.createdAt}-${i}`}
-                  className="rounded-2xl bg-white/[0.05] px-4 py-2.5 text-sm">
-                  <span className="font-bold text-pink-50">
-                    {r.viewerKind === "owner" ? "Dayne (test)" : "Recipient"}
-                  </span>{" "}
-                  <span className="font-medium text-pink-100">
-                    “{r.text || r.label}”
-                  </span>{" "}
-                  <span className="text-xs font-semibold text-pink-300">
-                    {ago(r.createdAt, data.now)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
           <p className="mt-2 text-xs font-medium text-pink-300">
             Scene, progress, tap count and bucketed tap positions,
             including the broken-heart lander. Nothing is recorded

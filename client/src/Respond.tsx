@@ -12,8 +12,7 @@ const FIELDS = actionFields<typeof Actions>();
  * 2027-01-01). Options verbatim; "Other:" takes free text.
  * Sending saves server-side (lander_responses) and, for the
  * recipient, journal-logs it so ILY Activity imports it.
- * The owner sees every saved response under the button;
- * the recipient sees their own latest send confirmed.
+ * The recipient sees their own latest send confirmed.
  */
 
 const OPTIONS = [
@@ -198,36 +197,6 @@ export function Respond() {
         </div>
       )}
 
-      {lander.data?.isOwner && (
-        <section aria-label="Saved responses" className="mt-6 text-left">
-          <h2 className="font-display mb-2 text-base font-bold text-white">
-            Responses
-          </h2>
-          {lander.data.responses.length === 0 ? (
-            <p className="text-sm font-medium" style={{ color: "var(--dim)" }}>
-              No responses saved yet. Lander visits and taps are tracked in
-              ILY Activity (scene “broken-heart”).
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {lander.data.responses.map((r, i) => (
-                <li key={`${r.createdAt}-${i}`}
-                  className="rounded-2xl bg-white/[0.05] px-4 py-2.5 text-sm">
-                  <span className="font-bold text-pink-50">
-                    {r.viewerKind === "owner" ? "Dayne (test)" : "Riss"}
-                  </span>{" "}
-                  <span className="font-medium text-pink-100">
-                    “{r.text || r.label}”
-                  </span>{" "}
-                  <span className="text-xs font-semibold text-pink-300">
-                    {new Date(r.createdAt).toLocaleString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
     </div>
   );
 }
