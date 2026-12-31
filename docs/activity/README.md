@@ -26,9 +26,9 @@ Combined, Combined first), with the private side withheld:
 
 `pages-shim.js` sets `window.__ILY_ACTIVITY_PUBLIC__ = true`, which
 makes the bundle render that public form (its private dashboard query
-is disabled). It contains no recipient identity, photos, answers/responses or
+is disabled). It contains no recipient identity, photos, answers/lander responses or
 private progress/journal data, and fetches none: her saved
-responses and their field view live only in the private Space
+responses (answers and broken-heart lander responses) and their field view live only in the private Space
 tab of Dayne's ILY Activity space and are never published here. the shim answers any
 stray backend action call with an empty dashboard. The private
 recipient dashboard lives solely in the ILY Activity Muse space
