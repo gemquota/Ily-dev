@@ -1,9 +1,13 @@
 // Static GitHub Pages shim: no Muse space backend here.
-// Public mode: the bundle renders ONLY the live anonymous
-// public-ILY activity panel (from the telemetry relay at
-// https://ily-telemetry.vercel.app/api/telemetry, whose CORS
-// allows this origin) and the GitHub Pages deployment panel
-// (live from the public GitHub API). No recipient identity,
+// Public mode: the bundle renders the same three tabs as the
+// private Space (Pages / Space / Combined), but Pages shows only
+// the live anonymous public-ILY activity panel (from the
+// telemetry relay at https://ily-telemetry.vercel.app/api/telemetry,
+// whose CORS allows this origin) and the GitHub Pages deployment
+// panel (live from the public GitHub API); the Space tab is a
+// private/not-published notice, and Combined counts public Pages
+// data only, labelled as such (its private dashboard query is
+// disabled). No recipient identity,
 // photos, answers or private dashboard data is embedded,
 // fetched or shown. The fetch intercept below is a backstop:
 // any stray action call gets an empty dashboard, never real
