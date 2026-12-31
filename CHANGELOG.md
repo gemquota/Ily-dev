@@ -4,6 +4,43 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.40 — 2027-01-01
+
+- "Respond" button on the broken-heart lander (Dayne): options
+  "I don't believe you, let me see it", "Bullshit, prove it?",
+  "I don't care.", "It looked dumb anyway.", "I'm sorry, I love
+  you" and "Other:" with free text. Sends save to
+  `lander_responses` (migration 0023, `respondToLander`);
+  recipient sends are journal-logged (kind `response`) so ILY
+  Activity imports them with the journal, and they show in the
+  owner activity dashboard (`getTelemetry.responses`) and under
+  the button for the owner. Owner test sends are stored as
+  owner, never journalled as hers.
+- Lander message gains: "You might have removed me from the
+  space, but I kept working on a piece for you since."
+- GitHub Pages lander tracking: the public copy has no backend,
+  so the telemetry hook posts the same anonymous payload
+  (scene `broken-heart`, taps, heatmap cells) to the
+  ily-telemetry relay ILY Activity reads when served from
+  *.github.io; preset Respond choices report there as
+  `responded-<key>`. "Other:" free text never goes to the
+  public relay — it saves only in the Space, and the public
+  link says so instead of pretending.
+- The lander is tracked now: it previously rendered instead of
+  `App`, so no telemetry ran. `HiddenScreen` runs the same
+  recipient telemetry with scene `broken-heart` — visits, taps,
+  heatmap and last activity reach ILY Activity like gameplay.
+
+## vD:0.19.39 — 2027-01-01
+
+- Hidden (Dayne): the visible UI is replaced by a single
+  massive broken heart emoji 💔 centred on screen with the
+  text "Happy New Years." Nothing else visible — no menus,
+  buttons or dev UI. All files, code and data retained
+  untouched; `client/src/main.tsx` renders `HiddenScreen`
+  instead of `App`, and restoring the game is re-importing
+  `App` there.
+
 ## vD:0.19.38 — 2027-01-01
 
 - Her progress is hers alone (Dayne): saved state split by

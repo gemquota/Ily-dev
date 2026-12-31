@@ -11,13 +11,50 @@ import { api } from "./api";
  * any overlay or dev surface is open (the caller gates
  * `enabled`), tap coordinates are bucketed into a 20x32 grid
  * before anything is sent, and the server derives
- * owner-vs-recipient from the verified viewer — no muse ids,
- * no answer text, no free text ever leaves the device.
+ * owner-vs-recipient from the verified viewer — no muse ids
+ * and no answer text. The one exception is a lander response
+ * she explicitly sends with the Respond button (stored in
+ * lander_responses, journal-logged for ILY Activity). The
+ * broken-heart lander runs this same hook (scene
+ * "broken-heart") so lander visits/taps are tracked too.
  * Flushes batch every 4s (heartbeat included, so active
  * sessions stay live), on hide, and on pagehide.
  */
 
 export const TELEMETRY_GRID_X = 20;
+
+/* GitHub Pages copy has no Space backend: it reports the same
+   anonymous payload to the telemetry relay ILY Activity reads
+   (CORS pinned to gemquota.github.io). Scene/progress/taps
+   only — never identity or free text. */
+const TELEMETRY_RELAY_URL = "https://ily-telemetry.vercel.app/api/telemetry";
+export const IS_PUBLIC_PAGES = typeof window !== "undefined" &&
+  window.location.hostname.endsWith(".github.io");
+
+async function postToRelay(payload: Record<string, unknown>): Promise<void> {
+  const res = await fetch(TELEMETRY_RELAY_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    keepalive: true,
+  });
+  if (!res.ok) throw new Error(`telemetry relay answered HTTP ${res.status}`);
+}
+
+/** Public-link lander response: preset choice key only, via the
+ *  relay timeline ILY Activity shows (progress
+ *  "responded-<key>"; the relay strips punctuation). Free
+ *  text never goes to
+ *  the public relay — "Other:" text saves only in the Space. */
+export async function reportResponseToRelay(choiceKey: string): Promise<void> {
+  await postToRelay({
+    sessionId: sessionId(),
+    scene: "broken-heart",
+    progress: `responded-${choiceKey}`,
+    tapDelta: 0,
+    cells: [],
+  });
+}
 export const TELEMETRY_GRID_Y = 32;
 
 interface PendingCell { scene: string; cellX: number; cellY: number; count: number }
@@ -55,13 +92,17 @@ export function useRecipientTelemetry(args: {
       idRef.current ??= sessionId();
       const pending = pendingRef.current;
       pendingRef.current = { taps: 0, cells: new Map() };
-      void api.recordTelemetry({
+      const payload = {
         sessionId: idRef.current,
         scene: stateRef.current.scene,
         progress: stateRef.current.progress,
         tapDelta: Math.min(1000, pending.taps),
         cells: [...pending.cells.values()].slice(0, 256),
-      }).catch(() => {
+      };
+      void (IS_PUBLIC_PAGES
+        ? postToRelay(payload)
+        : api.recordTelemetry(payload)
+      ).catch(() => {
         // Keep the counts for the next flush; telemetry must
         // never interrupt play.
         pendingRef.current.taps += pending.taps;
@@ -235,9 +276,35 @@ export function TelemetryDashboard() {
               );
             })}
           </div>
+          <h4 className="font-display mb-2 mt-5 text-base font-bold text-white">
+            Lander responses
+          </h4>
+          {data.responses.length === 0 ? (
+            <p className="text-sm font-semibold text-pink-300">
+              No responses saved yet.
+            </p>
+          ) : (
+            <ul className="space-y-1.5">
+              {data.responses.map((r, i) => (
+                <li key={`${r.createdAt}-${i}`}
+                  className="rounded-2xl bg-white/[0.05] px-4 py-2.5 text-sm">
+                  <span className="font-bold text-pink-50">
+                    {r.viewerKind === "owner" ? "Dayne (test)" : "Recipient"}
+                  </span>{" "}
+                  <span className="font-medium text-pink-100">
+                    “{r.text || r.label}”
+                  </span>{" "}
+                  <span className="text-xs font-semibold text-pink-300">
+                    {ago(r.createdAt, data.now)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="mt-2 text-xs font-medium text-pink-300">
-            Gameplay only: scene, progress, tap count and bucketed tap
-            positions. Nothing is recorded while overlays are open.
+            Scene, progress, tap count and bucketed tap positions,
+            including the broken-heart lander. Nothing is recorded
+            while overlays are open.
           </p>
         </>
       )}

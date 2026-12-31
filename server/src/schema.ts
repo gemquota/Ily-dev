@@ -229,6 +229,22 @@ export const telemetrySessions = sqliteTable("telemetry_sessions", {
   lastSeenAt: integer("last_seen_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
 
+/* Broken-heart lander responses (Dayne, 2027-01-01): the
+   "Respond" button under the 💔 lander. Each send is a row;
+   recipient sends are also journal-logged (kind "response")
+   so ILY Activity imports them with the journal. Owner test
+   sends are stored as viewer_kind "owner" and never
+   journalled as hers. This is the one deliberate free-text
+   field ("Other:") — text she explicitly sends to Dayne. */
+export const landerResponses = sqliteTable("lander_responses", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  viewerKind: text("viewer_kind", { enum: ["owner", "recipient"] })
+    .notNull().default("recipient"),
+  choice: text("choice").notNull(),
+  text: text("text").notNull().default(""),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});
+
 export const telemetryHeatmap = sqliteTable("telemetry_heatmap", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   viewerKind: text("viewer_kind", { enum: ["owner", "recipient"] })

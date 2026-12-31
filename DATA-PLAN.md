@@ -27,3 +27,18 @@ and resumes, and getTelemetry exposes her saved state to the
 owner dashboard. The GitHub Pages (Ily-dev) copy has no backend:
 there her state is on-device localStorage only and does not
 report telemetry — Space play is the tracked/saved copy.
+
+Broken-heart lander (2027-01-01): HiddenScreen runs recipient
+telemetry (scene "broken-heart") so lander visits/taps/last
+activity are tracked like gameplay. The Respond button saves
+to lander_responses (migration 0023); recipient sends are
+journal-logged (kind "response") so ILY Activity imports them
+via getJournal, and getTelemetry returns them for the owner
+dashboard. "Other:" free text is the one deliberate exception
+to the no-free-text telemetry rule — text she explicitly sends.
+Public Pages copy: telemetry hook posts anonymous payloads to
+https://ily-telemetry.vercel.app/api/telemetry (relay verified
+2027-01-01: GET shape + POST accepted, CORS pinned to
+gemquota.github.io) when hostname is *.github.io; preset
+lander responses report as progress "responded-<key>".
+Free text is never sent to that public relay.

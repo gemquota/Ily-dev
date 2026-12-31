@@ -18,6 +18,18 @@ import { BEAT_FRAGMENTS, mergeProgressClaim } from "./progression";
 
 const okResponse = z.object({ ok: z.literal(true) });
 
+/* Broken-heart lander "Respond" options (Dayne, 2027-01-01),
+   verbatim. Keys are stored; labels are what Dayne reads in
+   the journal / activity dashboard. */
+const LANDER_RESPONSE_LABELS: Record<string, string> = {
+  believe: "I don't believe you, let me see it",
+  bullshit: "Bullshit, prove it?",
+  "dont-care": "I don't care.",
+  dumb: "It looked dumb anyway.",
+  sorry: "I'm sorry, I love you",
+  other: "Other",
+};
+
 function isOwner(ctx: Ctx): boolean {
   return viewerIsOwner(ctx.viewer as ViewerLike);
 }
@@ -1268,7 +1280,10 @@ export const Actions = {
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
-      requireRissOrOwner(ctx);
+      // The broken-heart lander is public-facing: an unknown
+      // viewer records nothing and gets no error (a throw here
+      // 500s every guest/audit load). Riss/owner record as before.
+      if (!isRissOrOwner(ctx)) return { ok: true };
       const db = ctx.db<typeof schema>();
       const viewerKind = isOwner(ctx) ? "owner" as const : "recipient" as const;
       const now = new Date();
@@ -1343,6 +1358,11 @@ export const Actions = {
         scene: z.string(), cellX: z.number(), cellY: z.number(),
         tapCount: z.number(),
       })),
+      // Broken-heart lander responses, newest first.
+      responses: z.array(z.object({
+        viewerKind: z.string(), choice: z.string(), label: z.string(),
+        text: z.string(), createdAt: z.string(),
+      })),
     }),
     async handler(ctx) {
       if (!isOwner(ctx)) throw new Error("The activity dashboard is Dayne's alone.");
@@ -1353,6 +1373,8 @@ export const Actions = {
         .orderBy(desc(schema.telemetrySessions.lastSeenAt));
       const heatmap = await db.select().from(schema.telemetryHeatmap)
         .where(eq(schema.telemetryHeatmap.viewerKind, "recipient"));
+      const responseRows = await db.select().from(schema.landerResponses)
+        .orderBy(desc(schema.landerResponses.id)).limit(50);
       const recipient = sessions.filter((r) => r.viewerKind === "recipient");
       const savedProgress = (await db.select().from(schema.progress)
         .where(eq(schema.progress.id, RECIPIENT_STATE_ROW)))[0];
@@ -1400,6 +1422,95 @@ export const Actions = {
           scene: r.scene, cellX: r.cellX, cellY: r.cellY,
           tapCount: r.tapCount,
         })),
+        responses: responseRows.map((r) => ({
+          viewerKind: r.viewerKind, choice: r.choice,
+          label: LANDER_RESPONSE_LABELS[r.choice] ?? r.choice,
+          text: r.text, createdAt: r.createdAt.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  respondToLander: defineAction({
+    description: "Saves a broken-heart lander response (preset choice or Other free text); recipient responses are journal-logged so ILY Activity imports them.",
+    request: z.object({
+      choice: z.enum(["believe", "bullshit", "dont-care", "dumb", "sorry", "other"]),
+      text: z.string().trim().max(500).default(""),
+    }),
+    response: z.object({
+      ok: z.boolean(), choice: z.string(), label: z.string(),
+      text: z.string(), createdAt: z.string(),
+    }),
+    async handler(ctx, args) {
+      if (!isRissOrOwner(ctx)) {
+        return {
+          ok: false, choice: args.choice,
+          label: LANDER_RESPONSE_LABELS[args.choice] ?? args.choice,
+          text: "", createdAt: "",
+        };
+      }
+      if (args.choice === "other" && !args.text) {
+        throw new Error("Write something first, then send.");
+      }
+      const db = ctx.db<typeof schema>();
+      const viewerKind = isOwner(ctx) ? "owner" as const : "recipient" as const;
+      const text = args.choice === "other" ? args.text : "";
+      const [row] = await db.insert(schema.landerResponses)
+        .values({ viewerKind, choice: args.choice, text }).returning();
+      if (!row) throw new Error("That response did not save. Try again.");
+      const label = LANDER_RESPONSE_LABELS[args.choice] ?? args.choice;
+      // Her response enters the gardener's journal, which ILY
+      // Activity imports as a timeline event. Owner test sends
+      // are never journalled as hers.
+      if (viewerKind === "recipient") {
+        await log(ctx, "response", text
+          ? `Riss responded to the broken heart: “${text}”`
+          : `Riss responded to the broken heart: “${label}”`);
+      }
+      ctx.invalidateQueries();
+      return {
+        ok: true, choice: row.choice, label,
+        text: row.text, createdAt: row.createdAt.toISOString(),
+      };
+    },
+  }),
+
+  getLanderState: defineAction({
+    description: "Broken-heart lander state: whether the viewer is the owner, their latest saved response, and (owner only) all recipient responses.",
+    request: z.object({}),
+    response: z.object({
+      isOwner: z.boolean(),
+      mine: z.object({
+        choice: z.string(), label: z.string(), text: z.string(),
+        createdAt: z.string(),
+      }).nullable(),
+      responses: z.array(z.object({
+        viewerKind: z.string(), choice: z.string(), label: z.string(),
+        text: z.string(), createdAt: z.string(),
+      })),
+    }),
+    async handler(ctx) {
+      if (!isRissOrOwner(ctx)) {
+        return { isOwner: false, mine: null, responses: [] };
+      }
+      const db = ctx.db<typeof schema>();
+      const owner = isOwner(ctx);
+      const viewerKind = owner ? "owner" : "recipient";
+      const rows = await db.select().from(schema.landerResponses)
+        .orderBy(desc(schema.landerResponses.id)).limit(50);
+      const shape = (r: typeof rows[number]) => ({
+        viewerKind: r.viewerKind, choice: r.choice,
+        label: LANDER_RESPONSE_LABELS[r.choice] ?? r.choice,
+        text: r.text, createdAt: r.createdAt.toISOString(),
+      });
+      const mine = rows.find((r) => r.viewerKind === viewerKind);
+      return {
+        isOwner: owner,
+        mine: mine
+          ? { choice: mine.choice, label: shape(mine).label,
+              text: mine.text, createdAt: mine.createdAt.toISOString() }
+          : null,
+        responses: owner ? rows.map(shape) : [],
       };
     },
   }),
