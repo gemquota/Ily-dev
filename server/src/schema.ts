@@ -1,5 +1,10 @@
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
+/* Saved-state rows: id 1 = Riss's canonical journey (her play
+   only; starts at the tiny red dot, opening completed by her),
+   id 2 = Dayne's owner preview. Same split for astral_journey,
+   house_journey and upgrade_state. Routing: stateRowIdForViewer
+   in auth.ts; migration 0022 reset row 1 and cleared row 2. */
 export const progress = sqliteTable("progress", {
   id: integer("id").primaryKey(),
   beat: integer("beat").notNull().default(0),

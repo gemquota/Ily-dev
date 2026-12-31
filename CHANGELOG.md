@@ -4,6 +4,35 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.38 — 2027-01-01
+
+- Her progress is hers alone (Dayne): saved state split by
+  viewer — row 1 is Riss's canonical journey, row 2 is
+  Dayne's owner preview (`stateRowIdForViewer` in
+  `server/src/auth.ts`, unit-tested). Every gameplay
+  read/write (approach, checkpoint, astral, house, chain,
+  Shimmer/Prism) routes by verified viewer, so owner testing
+  can never advance her opening or skip her to Surgery;
+  owner answers/coupons/grown writes are dropped, never
+  stored or journalled as hers. Explicit owner admin stays:
+  snapshot restore (undo) and resetWorld name her row
+  directly; dev unlock/checkpoint/upgrade controls act on
+  the preview row.
+- She starts at the tiny red dot and completes the opening:
+  migration `0022_recipient_state_separation_red_dot`
+  resets her stored journey/answers/coupons/grown/Prism to
+  fresh (journal + telemetry kept) and clears the preview
+  row; a one-time local epoch v2 clears stale on-device
+  journey keys so no device resumes her mid-Surgery.
+  Progress from this build on saves local + server and
+  resumes; exact approach progress now also flushes to the
+  server on hide/close, not just on the debounce.
+- Tracking: `getTelemetry` now also returns her canonical
+  saved state (approach/checkpoint/astral/house/answers/
+  coupons/Prism + last saved), shown as "Her saved state"
+  in the owner activity dashboard, alongside active
+  sessions, last activity, tap counter and heatmap.
+
 ## vD:0.19.37 — 2027-01-01
 
 - Dark-room required taps halved (Dayne): a dark-room tap

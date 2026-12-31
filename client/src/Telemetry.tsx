@@ -166,6 +166,19 @@ export function TelemetryDashboard() {
             ))}
           </div>
 
+          <p className="mb-3 rounded-2xl bg-white/[0.05] px-4 py-2.5 text-sm font-medium text-pink-100">
+            <span className="font-bold text-pink-50">Her saved state: </span>
+            {data.recipientSavedState.checkpoint
+              ? `Surgery complete · astral ${Math.round(data.recipientSavedState.astralProgress)}/160`
+              : `opening approach ${Math.round(data.recipientSavedState.approachProgress)}/360`}
+            {` · beat ${data.recipientSavedState.beat} · house room ${data.recipientSavedState.houseRoom}/9`}
+            {` · ${data.recipientSavedState.answers} answers · ${data.recipientSavedState.coupons} coupons`}
+            {data.recipientSavedState.prismUnlocked ? " · Prism found" : " · Prism unfound"}
+            {data.recipientSavedState.updatedAt
+              ? ` · saved ${ago(data.recipientSavedState.updatedAt, data.now)}`
+              : " · not started (red dot)"}
+          </p>
+
           <ul className="mb-3 space-y-1.5">
             {data.sessions.length === 0 && (
               <li className="text-sm font-semibold text-pink-300">

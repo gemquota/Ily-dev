@@ -52,14 +52,20 @@ const FIELDS = actionFields<typeof Actions>();
 const SHOW_DEV_UI: boolean = false;
 
 /* Fresh start (Dayne, 2027-01-01): the tiny red dot is the
-   start. Saved journey state from development resumed the
-   opening mid-Surgery (approach progress at the cap), so a
-   one-time epoch clears every local journey key before any
-   component reads them; migration 0020 does the same to the
-   stored rows. Runs once per device — progress made after
-   this build saves and resumes normally. Dev tuning,
-   snapshots and sync state are not journey state and stay. */
-const FRESH_START_EPOCH_KEY = "ily-fresh-start-2027-01-01";
+   start, and she completes the opening herself — never
+   skipped to Surgery. Saved development state resumed the
+   opening mid-Surgery, and owner testing shared her saved
+   row, so: migration 0022 resets her canonical stored state
+   (row 1) to the red dot and owner play now writes a
+   separate preview row (2); this one-time epoch (v2) clears
+   every local journey key per device before any component
+   reads them, so a stale on-device approach/checkpoint
+   cannot resume her past the opening either. Runs once per
+   device — progress she makes from this build on saves
+   (local + server) and resumes normally. Dev tuning,
+   snapshots, sync state and telemetry are not journey state
+   and stay. */
+const FRESH_START_EPOCH_KEY = "ily-fresh-start-2027-01-01-v2";
 try {
   if (!window.localStorage.getItem(FRESH_START_EPOCH_KEY)) {
     for (const key of [
@@ -1489,6 +1495,10 @@ export function App() {
   );
   const lastApproachServerSaveRef = useRef<number | null>(null);
   const approachSaveTimerRef = useRef<number | null>(null);
+  // Latest live approach progress + lock state for the
+  // hide/close flush below (refs: listeners bind once).
+  const liveApproachRef = useRef<number | null>(null);
+  const stateLockedRef = useRef(true);
   const [devFps, setDevFps] = useState(0);
   const [devErrors, setDevErrors] = useState<string[]>([]);
   const [screenshotMode, setScreenshotMode] = useState(false);
@@ -1777,6 +1787,31 @@ export function App() {
   }, [soundOn]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["state"] });
+  stateLockedRef.current = !data || data.locked;
+  useEffect(() => {
+    // Her exact opening progress reaches the server when she
+    // leaves, not just on the debounce: closing mid-opening
+    // resumes where she stopped (local copy already exact).
+    const flush = () => {
+      const progress = liveApproachRef.current;
+      if (progress === null || stateLockedRef.current ||
+          benchSandboxRef.current) return;
+      if (approachSaveTimerRef.current) {
+        window.clearTimeout(approachSaveTimerRef.current);
+        approachSaveTimerRef.current = null;
+      }
+      lastApproachServerSaveRef.current = progress;
+      void api.saveApproachProgress({ step: progress })
+        .catch(() => undefined);
+    };
+    const onVisibility = () => { if (document.hidden) flush(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
 
   const flushShimmerCredit = async (): Promise<boolean> => {
     if (!data || data.locked) return false;
@@ -2145,6 +2180,7 @@ export function App() {
   const persistApproach = (step: number, reset = false, force = false) => {
     if (benchSandboxRef.current) return;
     const progress = Math.round(step * 10) / 10;
+    liveApproachRef.current = reset ? 0 : progress;
     setLiveApproachStep(reset ? 0 : progress);
     try {
       const existing = Number(window.localStorage.getItem("ily-approach-step") ?? 0);

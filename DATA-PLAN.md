@@ -16,3 +16,14 @@ recorded in sync_runs; Gang executes the stages outside the Space
 and confirms with a single-use token. Pushes are source-only:
 app.db/data, blobs, media, secrets, node_modules and audits are
 excluded and scanned for before pushing.
+
+Recipient state (2027-01-01): row 1 in progress/astral_journey/
+house_journey/upgrade_state is Riss's canonical saved journey;
+row 2 is the owner preview. Gameplay actions route by verified
+viewer (auth.ts stateRowIdForViewer), so owner testing cannot
+advance her state. Migration 0022 reset her row to the red-dot
+start (journal/telemetry preserved); her progress then saves
+and resumes, and getTelemetry exposes her saved state to the
+owner dashboard. The GitHub Pages (Ily-dev) copy has no backend:
+there her state is on-device localStorage only and does not
+report telemetry — Space play is the tracked/saved copy.

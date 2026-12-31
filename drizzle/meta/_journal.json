@@ -148,6 +148,13 @@
       "when": 1798732296195,
       "tag": "0021_add_recipient_telemetry",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1798732947240,
+      "tag": "0022_recipient_state_separation_red_dot",
+      "breakpoints": true
     }
   ]
 }

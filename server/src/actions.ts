@@ -10,7 +10,10 @@ import {
 } from "./upgrades";
 import { buildStoryExport } from "./story";
 import { parseList, parseListStrict } from "./parseList";
-import { viewerIsOwner, viewerIsRissOrOwner, type ViewerLike } from "./auth";
+import {
+  OWNER_PREVIEW_STATE_ROW, RECIPIENT_STATE_ROW, stateRowIdForViewer,
+  viewerIsOwner, viewerIsRissOrOwner, type ViewerLike,
+} from "./auth";
 import { BEAT_FRAGMENTS, mergeProgressClaim } from "./progression";
 
 const okResponse = z.object({ ok: z.literal(true) });
@@ -31,6 +34,23 @@ function requireRissOrOwner(ctx: Ctx) {
   if (!isRissOrOwner(ctx)) {
     throw new Error("This garden grows only for Riss and Dayne.");
   }
+}
+
+/**
+ * Which saved-state row this viewer plays on: Riss's canonical
+ * row (1) for her, Dayne's separate preview row (2) for the
+ * owner. Every gameplay read/write routes through here, so
+ * owner testing can never advance her opening or skip her to
+ * Surgery; her own progress saves to row 1 and resumes there.
+ * Explicit owner admin (devRestoreState snapshot undo,
+ * resetWorld) names RECIPIENT_STATE_ROW directly instead.
+ */
+function stateRowId(ctx: Ctx): number {
+  const rowId = stateRowIdForViewer(ctx.viewer as ViewerLike, RISS_MUSE_ID);
+  if (rowId === null) {
+    throw new Error("This garden grows only for Riss and Dayne.");
+  }
+  return rowId;
 }
 
 // Journey map + merge guards live in ./progression (card 03).
@@ -55,11 +75,11 @@ async function log(ctx: Ctx, kind: string, text: string) {
   await ctx.db<typeof schema>().insert(schema.journal).values({ kind, text });
 }
 
-async function ensureProgress(ctx: Ctx) {
+async function ensureProgress(ctx: Ctx, rowId: number = stateRowId(ctx)) {
   const db = ctx.db<typeof schema>();
-  const rows = await db.select().from(schema.progress).where(eq(schema.progress.id, 1));
+  const rows = await db.select().from(schema.progress).where(eq(schema.progress.id, rowId));
   if (rows[0]) return rows[0];
-  const [row] = await db.insert(schema.progress).values({ id: 1 }).returning();
+  const [row] = await db.insert(schema.progress).values({ id: rowId }).returning();
   if (!row) throw new Error("Could not start the garden.");
   return row;
 }
@@ -92,12 +112,12 @@ const emptyUpgradeState = (): UpgradeStateOut => ({
   lifetimeCreditHundredths: 0, tiers: emptyUpgradeTiers(),
   prismUnlocked: false,
 });
-async function ensureUpgradeState(ctx: Ctx) {
+async function ensureUpgradeState(ctx: Ctx, rowId: number = stateRowId(ctx)) {
   const db = ctx.db<typeof schema>();
   const rows = await db.select().from(schema.upgradeState)
-    .where(eq(schema.upgradeState.id, 1));
+    .where(eq(schema.upgradeState.id, rowId));
   if (rows[0]) return rows[0];
-  const [row] = await db.insert(schema.upgradeState).values({ id: 1 }).returning();
+  const [row] = await db.insert(schema.upgradeState).values({ id: rowId }).returning();
   if (!row) throw new Error("Could not plant the Shimmer branch.");
   return row;
 }
@@ -187,7 +207,8 @@ export const Actions = {
         };
       }
       const db = ctx.db<typeof schema>();
-      const p = await ensureProgress(ctx);
+      const rowId = stateRowId(ctx);
+      const p = await ensureProgress(ctx, rowId);
       const ans = await db.select().from(schema.answers).orderBy(asc(schema.answers.id));
       const cps = await db.select().from(schema.coupons).orderBy(asc(schema.coupons.id));
       const gr = await db.select().from(schema.grown).orderBy(asc(schema.grown.id));
@@ -195,10 +216,10 @@ export const Actions = {
       const progRoutes = await db.select().from(schema.progressionRoutes)
         .orderBy(asc(schema.progressionRoutes.id));
       const astralRows = await db.select().from(schema.astralJourney)
-        .where(eq(schema.astralJourney.id, 1));
-      const upgradeRow = await ensureUpgradeState(ctx);
+        .where(eq(schema.astralJourney.id, rowId));
+      const upgradeRow = await ensureUpgradeState(ctx, rowId);
       const houseRows = await db.select().from(schema.houseJourney)
-        .where(eq(schema.houseJourney.id, 1));
+        .where(eq(schema.houseJourney.id, rowId));
       const prog = await db.select().from(schema.progressionScenes)
         .orderBy(asc(schema.progressionScenes.sortOrder), asc(schema.progressionScenes.id));
       const knownFragments = new Set(BEAT_FRAGMENTS.flat());
@@ -283,7 +304,8 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const p = await ensureProgress(ctx);
+      const rowId = stateRowId(ctx);
+      const p = await ensureProgress(ctx, rowId);
       // Strict parse: corrupt stored progress fails loudly here and the
       // original value is preserved (never overwritten with false-empty).
       const merged = mergeProgressClaim(
@@ -297,8 +319,8 @@ export const Actions = {
         finale: merged.finale ? 1 : 0,
         growth: p.growth + 1,
         updatedAt: new Date(),
-      }).where(eq(schema.progress.id, 1));
-      if (args.note) await log(ctx, "discovery", args.note);
+      }).where(eq(schema.progress.id, rowId));
+      if (args.note && !isOwner(ctx)) await log(ctx, "discovery", args.note);
       ctx.invalidateQueries();
       return { ok: true };
     },
@@ -314,13 +336,14 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const p = await ensureProgress(ctx);
+      const rowId = stateRowId(ctx);
+      const p = await ensureProgress(ctx, rowId);
       await db.update(schema.progress).set({
         approachStep: args.reset
           ? 0
           : Math.max(p.approachStep, approachHundredthsFromProgress(args.step)),
         updatedAt: new Date(),
-      }).where(eq(schema.progress.id, 1));
+      }).where(eq(schema.progress.id, rowId));
       return { ok: true };
     },
   }),
@@ -336,6 +359,9 @@ export const Actions = {
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
+      // Owner preview answers are not hers: never stored,
+      // never journalled as Riss's.
+      if (isOwner(ctx)) return { ok: true };
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.answers).where(eq(schema.answers.qkey, args.qkey));
       if (existing[0]) {
@@ -362,6 +388,7 @@ export const Actions = {
     response: z.object({ ok: z.literal(true), alreadyHeld: z.boolean() }),
     async handler(ctx, args) {
       requireRissOrOwner(ctx);
+      if (isOwner(ctx)) return { ok: true as const, alreadyHeld: false };
       const db = ctx.db<typeof schema>();
       const existing = await db.select().from(schema.coupons).where(eq(schema.coupons.ckey, args.ckey));
       if (existing[0]) return { ok: true as const, alreadyHeld: true };
@@ -381,6 +408,7 @@ export const Actions = {
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
+      if (isOwner(ctx)) return { ok: true };
       const db = ctx.db<typeof schema>();
       const rows = await db.select().from(schema.coupons).where(eq(schema.coupons.ckey, args.ckey));
       const coupon = rows[0];
@@ -410,6 +438,7 @@ export const Actions = {
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
+      if (isOwner(ctx)) return { ok: true };
       const db = ctx.db<typeof schema>();
       await db.insert(schema.grown).values(args);
       await log(ctx, "grown", args.kind === "note" ? `Riss grew a note: ${args.text}` : `Riss planted a ${args.colour} flower${args.text ? `: ${args.text}` : ""}.`);
@@ -452,13 +481,14 @@ export const Actions = {
     async handler(ctx): Promise<z.infer<typeof okResponse>> {
       if (!isOwner(ctx)) throw new Error("Dev drawer is Dayne's alone.");
       const db = ctx.db<typeof schema>();
-      await ensureProgress(ctx);
+      const rowId = OWNER_PREVIEW_STATE_ROW;
+      await ensureProgress(ctx, rowId);
       await db.update(schema.progress).set({
         beat: 11,
         discovered: JSON.stringify(["seed", "garden", "reef", "kaleidoscope", "house", "stars", "lungs", "stomach"]),
         fragments: JSON.stringify(BEAT_FRAGMENTS.flat()),
         finale: 1, growth: 99, updatedAt: new Date(),
-      }).where(eq(schema.progress.id, 1));
+      }).where(eq(schema.progress.id, rowId));
       await log(ctx, "dev", "Dev drawer unlocked all locations/fragments/finale.");
       ctx.invalidateQueries();
       return { ok: true };
@@ -490,7 +520,10 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       if (!isOwner(ctx)) throw new Error("Dev drawer is Dayne's alone.");
       const db = ctx.db<typeof schema>();
-      await ensureProgress(ctx);
+      // Explicit owner admin: snapshot undo restores Riss's
+      // canonical state (row 1), never the owner preview.
+      const rowId = RECIPIENT_STATE_ROW;
+      await ensureProgress(ctx, rowId);
       await db.batch([
         db.delete(schema.answers), db.delete(schema.coupons), db.delete(schema.grown),
         db.update(schema.progress).set({
@@ -499,7 +532,7 @@ export const Actions = {
           growth: args.growth,
           approachStep: approachHundredthsFromProgress(args.approachStep),
           updatedAt: new Date(),
-        }).where(eq(schema.progress.id, 1)),
+        }).where(eq(schema.progress.id, rowId)),
       ]);
       for (const a of args.answers) {
         await db.insert(schema.answers).values({ ...a, skipped: a.skipped ? 1 : 0 });
@@ -579,10 +612,22 @@ export const Actions = {
       check("No stored photos",
         ph.length === 0,
         `All photos removed (${ph.length} photo rows); purgeAllPhotos deletes any leftovers and their blobs on load.`);
-      const p = await ensureProgress(ctx);
+      const rowId = OWNER_PREVIEW_STATE_ROW;
+      const p = await ensureProgress(ctx, rowId);
       const fragments = parseList(p.fragments);
-      check("Progress row readable", p.id === 1,
+      check("Owner preview row readable", p.id === OWNER_PREVIEW_STATE_ROW,
         `beat=${p.beat} fragments=${fragments.length} finale=${p.finale === 1} approachProgress=${approachProgressFromHundredths(p.approachStep).toFixed(1)} (${p.approachStep} hundredths).`);
+      const recipientRows = await db.select().from(schema.progress)
+        .where(eq(schema.progress.id, RECIPIENT_STATE_ROW));
+      check("Recipient state row separate from owner preview",
+        stateRowIdForViewer({ isOwner: true }, RISS_MUSE_ID) ===
+          OWNER_PREVIEW_STATE_ROW &&
+        stateRowIdForViewer({ source: "peer", museId: RISS_MUSE_ID },
+          RISS_MUSE_ID) === RECIPIENT_STATE_ROW,
+        `Her canonical row ${RECIPIENT_STATE_ROW}: ` +
+        (recipientRows[0]
+          ? `beat=${recipientRows[0].beat} approachProgress=${approachProgressFromHundredths(recipientRows[0].approachStep).toFixed(1)}; owner preview row ${OWNER_PREVIEW_STATE_ROW} approachProgress=${approachProgressFromHundredths(p.approachStep).toFixed(1)}. Owner play cannot advance hers.`
+          : "not started yet (red dot); owner preview cannot create or advance it."));
       const journalRows = await db.select().from(schema.journal).orderBy(desc(schema.journal.id)).limit(1);
       check("Journal writable/readable", true,
         journalRows[0] ? `Latest entry #${journalRows[0].id} (${journalRows[0].kind}).` : "Journal empty but query succeeded.");
@@ -713,8 +758,9 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
+      const rowId = stateRowId(ctx);
       const rows = await db.select().from(schema.astralJourney)
-        .where(eq(schema.astralJourney.id, 1));
+        .where(eq(schema.astralJourney.id, rowId));
       const existing = rows[0];
       const fork = existing?.fork ? existing.fork : args.fork;
       const revisited = [...new Set([
@@ -726,7 +772,7 @@ export const Actions = {
         Math.max(existing?.step ?? 0, args.step) * 100,
       );
       const values = {
-        id: 1,
+        id: rowId,
         step: Math.min(160, Math.max(existing?.step ?? 0, args.step,
           Math.floor(progressHundredths / 100))),
         progressHundredths,
@@ -739,21 +785,21 @@ export const Actions = {
       };
       if (existing) {
         await db.update(schema.astralJourney).set(values)
-          .where(eq(schema.astralJourney.id, 1));
+          .where(eq(schema.astralJourney.id, rowId));
       } else {
         await db.insert(schema.astralJourney).values(values);
       }
-      if (!existing?.fork && args.fork) {
+      if (!isOwner(ctx) && !existing?.fork && args.fork) {
         await log(ctx, "astral",
           `The first fork: Riss chose the ${args.fork} route at tap 85 of 160.`);
       }
-      if ((existing?.step ?? 0) < 159 && values.step >= 159) {
+      if (!isOwner(ctx) && (existing?.step ?? 0) < 159 && values.step >= 159) {
         await log(ctx, "astral",
           `Astral journey complete: 159 taps to the tiny planet house${fork ? ` via the ${fork} route` : ""}${values.reward ? `, carrying ${values.reward}` : ""}.`);
       }
       const newRevisits = revisited.filter(
         (r) => !(existing ? parseList(existing.revisited) : []).includes(r));
-      for (const r of newRevisits) {
+      for (const r of isOwner(ctx) ? [] : newRevisits) {
         await log(ctx, "astral", `Star-map revisit: the ${r} route travelled after the house.`);
       }
       ctx.invalidateQueries();
@@ -768,18 +814,19 @@ export const Actions = {
     async handler(ctx): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
+      const rowId = stateRowId(ctx);
       const rows = await db.select().from(schema.astralJourney)
-        .where(eq(schema.astralJourney.id, 1));
+        .where(eq(schema.astralJourney.id, rowId));
       const existing = rows[0];
       if (existing?.checkpoint === 1) return { ok: true };
       if (existing) {
         await db.update(schema.astralJourney)
           .set({ checkpoint: 1, updatedAt: new Date() })
-          .where(eq(schema.astralJourney.id, 1));
+          .where(eq(schema.astralJourney.id, rowId));
       } else {
-        await db.insert(schema.astralJourney).values({ id: 1, checkpoint: 1 });
+        await db.insert(schema.astralJourney).values({ id: rowId, checkpoint: 1 });
       }
-      await log(ctx, "checkpoint",
+      if (!isOwner(ctx)) await log(ctx, "checkpoint",
         "First checkpoint reached: Surgery complete. The Astral Plane star is lit on the star map; resume returns there, never to the Opening or Surgery.");
       ctx.invalidateQueries();
       return { ok: true };
@@ -793,15 +840,16 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       if (!isOwner(ctx)) throw new Error("Checkpoint testing is Dayne's alone.");
       const db = ctx.db<typeof schema>();
+      const rowId = OWNER_PREVIEW_STATE_ROW;
       const rows = await db.select().from(schema.astralJourney)
-        .where(eq(schema.astralJourney.id, 1));
+        .where(eq(schema.astralJourney.id, rowId));
       if (rows[0]) {
         await db.update(schema.astralJourney)
           .set({ checkpoint: args.checkpoint ? 1 : 0, updatedAt: new Date() })
-          .where(eq(schema.astralJourney.id, 1));
+          .where(eq(schema.astralJourney.id, rowId));
       } else {
         await db.insert(schema.astralJourney)
-          .values({ id: 1, checkpoint: args.checkpoint ? 1 : 0 });
+          .values({ id: rowId, checkpoint: args.checkpoint ? 1 : 0 });
       }
       await log(ctx, "dev", `Dev ${args.checkpoint ? "set" : "cleared"} the Surgery checkpoint.`);
       ctx.invalidateQueries();
@@ -821,27 +869,28 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
+      const rowId = stateRowId(ctx);
       const rows = await db.select().from(schema.houseJourney)
-        .where(eq(schema.houseJourney.id, 1));
+        .where(eq(schema.houseJourney.id, rowId));
       const existing = rows[0];
       const room = Math.max(existing?.room ?? 0, args.room);
       const completed = (existing?.completed === 1 || args.completed) ? 1 : 0;
       const values = {
-        id: 1, room,
+        id: rowId, room,
         state: room === args.room ? args.state : (existing?.state ?? args.state),
         attempts: Math.max(existing?.attempts ?? 0, args.attempts),
         completed, updatedAt: new Date(),
       };
       if (existing) {
         await db.update(schema.houseJourney).set(values)
-          .where(eq(schema.houseJourney.id, 1));
+          .where(eq(schema.houseJourney.id, rowId));
       } else {
         await db.insert(schema.houseJourney).values(values);
       }
-      if ((existing?.room ?? 0) < 8 && room >= 8) {
+      if (!isOwner(ctx) && (existing?.room ?? 0) < 8 && room >= 8) {
         await log(ctx, "house", "The Kafka house opened into the lab: terrarium rainforest and shrink ray found.");
       }
-      if (existing?.completed !== 1 && completed === 1) {
+      if (!isOwner(ctx) && existing?.completed !== 1 && completed === 1) {
         await log(ctx, "house", "Shrink ray fired true: she entered the terrarium rainforest and reached the garden gate.");
       }
       ctx.invalidateQueries();
@@ -858,8 +907,9 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
+      const rowId = stateRowId(ctx);
       const rows = await db.select().from(schema.houseJourney)
-        .where(eq(schema.houseJourney.id, 1));
+        .where(eq(schema.houseJourney.id, rowId));
       const existing = rows[0];
       const hundredths = Math.max(
         existing?.rainforestHundredths ?? 0,
@@ -868,13 +918,13 @@ export const Actions = {
       if (existing) {
         await db.update(schema.houseJourney)
           .set({ rainforestHundredths: hundredths, updatedAt: new Date() })
-          .where(eq(schema.houseJourney.id, 1));
+          .where(eq(schema.houseJourney.id, rowId));
       } else {
         await db.insert(schema.houseJourney).values({
-          id: 1, rainforestHundredths: hundredths, updatedAt: new Date(),
+          id: rowId, rainforestHundredths: hundredths, updatedAt: new Date(),
         });
       }
-      if ((existing?.rainforestHundredths ?? 0) < 12000 && hundredths >= 12000) {
+      if (!isOwner(ctx) && (existing?.rainforestHundredths ?? 0) < 12000 && hundredths >= 12000) {
         await log(ctx, "rainforest", "She followed the firefly through the rainforest and out into the garden clearing.");
       }
       ctx.invalidateQueries();
@@ -891,7 +941,8 @@ export const Actions = {
     async handler(ctx, args) {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const row = await ensureUpgradeState(ctx);
+      const rowId = stateRowId(ctx);
+      const row = await ensureUpgradeState(ctx, rowId);
       const totalCredit = row.creditHundredths + args.creditHundredths;
       const minted = Math.floor(totalCredit / 100);
       const values = {
@@ -902,7 +953,7 @@ export const Actions = {
         updatedAt: new Date(),
       };
       await db.update(schema.upgradeState).set(values)
-        .where(eq(schema.upgradeState.id, 1));
+        .where(eq(schema.upgradeState.id, rowId));
       return { ok: true as const, upgrades: upgradeStateOut({ ...row, ...values }) };
     },
   }),
@@ -914,13 +965,14 @@ export const Actions = {
     async handler(ctx) {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const row = await ensureUpgradeState(ctx);
+      const rowId = stateRowId(ctx);
+      const row = await ensureUpgradeState(ctx, rowId);
       const state = upgradeStateOut(row);
       if (state.prismUnlocked) {
         if (row.prismUnlocked !== 1) {
           await db.update(schema.upgradeState)
             .set({ prismUnlocked: 1, updatedAt: new Date() })
-            .where(eq(schema.upgradeState.id, 1));
+            .where(eq(schema.upgradeState.id, rowId));
         }
         return { ok: true as const, upgrades: state };
       }
@@ -937,8 +989,8 @@ export const Actions = {
           prismUnlocked: 1, tiers: JSON.stringify(tiers),
           updatedAt: new Date(),
         })
-        .where(eq(schema.upgradeState.id, 1));
-      await log(ctx, "upgrade",
+        .where(eq(schema.upgradeState.id, rowId));
+      if (!isOwner(ctx)) await log(ctx, "upgrade",
         "The rainbow sparkle opened: the Prism is unlocked, " +
         "and its first skill (Bounce: Wider catch, top centre) " +
         "is socketed.");
@@ -959,7 +1011,8 @@ export const Actions = {
     async handler(ctx, args) {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const row = await ensureUpgradeState(ctx);
+      const rowId = stateRowId(ctx);
+      const row = await ensureUpgradeState(ctx, rowId);
       const state = upgradeStateOut(row);
       // During development the Lens is on by default for the
       // owner, Prism included, so branch purchases work before
@@ -995,9 +1048,9 @@ export const Actions = {
         updatedAt: new Date(),
       };
       await db.update(schema.upgradeState).set(values)
-        .where(eq(schema.upgradeState.id, 1));
+        .where(eq(schema.upgradeState.id, rowId));
       const branch = UPGRADE_BRANCHES.find((b) => b.id === args.branch);
-      await log(ctx, "upgrade", args.branch === "lens"
+      if (!isOwner(ctx)) await log(ctx, "upgrade", args.branch === "lens"
         ? `The Prism became a Lens for ${cost} Shimmer: whole tree and earning values revealed.`
         : `Prism upgrade: ${branch?.title ?? args.branch} tier ${tier + 1} ` +
           `(${branch?.tiers[tier]?.name ?? ""}) for ${cost} Shimmer.`);
@@ -1020,7 +1073,8 @@ export const Actions = {
     async handler(ctx) {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
-      const row = await ensureUpgradeState(ctx);
+      const rowId = stateRowId(ctx);
+      const row = await ensureUpgradeState(ctx, rowId);
       const state = upgradeStateOut(row);
       if (!state.prismUnlocked &&
           !(LENS_ON_BY_DEFAULT_DURING_DEVELOPMENT && isOwner(ctx))) {
@@ -1043,9 +1097,9 @@ export const Actions = {
         updatedAt: new Date(),
       };
       await db.update(schema.upgradeState).set(values)
-        .where(eq(schema.upgradeState.id, 1));
+        .where(eq(schema.upgradeState.id, rowId));
       const branch = UPGRADE_BRANCHES.find((b) => b.id === branchId);
-      await log(ctx, "upgrade",
+      if (!isOwner(ctx)) await log(ctx, "upgrade",
         `Facet sparkle tapped: skill socketed — ${branch?.title ?? branchId} ` +
         `(${branch?.tiers[0]?.name ?? ""}) for ${SKILL_COST} Shimmer.`);
       ctx.invalidateQueries();
@@ -1070,7 +1124,8 @@ export const Actions = {
     async handler(ctx, args) {
       if (!isOwner(ctx)) throw new Error("Upgrade prototype controls are Dayne's alone.");
       const db = ctx.db<typeof schema>();
-      const row = await ensureUpgradeState(ctx);
+      const rowId = OWNER_PREVIEW_STATE_ROW;
+      const row = await ensureUpgradeState(ctx, rowId);
       const state = upgradeStateOut(row);
       let values: Partial<typeof row> & { updatedAt: Date } = { updatedAt: new Date() };
       if (args.reset) {
@@ -1093,11 +1148,11 @@ export const Actions = {
         values = { balance, tiers: JSON.stringify(tiers), updatedAt: new Date() };
       }
       await db.update(schema.upgradeState).set(values)
-        .where(eq(schema.upgradeState.id, 1));
+        .where(eq(schema.upgradeState.id, rowId));
       await log(ctx, "dev",
         `Dev upgrade controls: ${args.reset ? "reset" : args.refundAll ? "refund all" : `grant ${args.grant ?? 0}`}.`);
       ctx.invalidateQueries();
-      const fresh = await ensureUpgradeState(ctx);
+      const fresh = await ensureUpgradeState(ctx, rowId);
       return { ok: true as const, upgrades: upgradeStateOut(fresh) };
     },
   }),
@@ -1143,8 +1198,9 @@ export const Actions = {
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       requireRissOrOwner(ctx);
       const db = ctx.db<typeof schema>();
+      const rowId = stateRowId(ctx);
       const rows = await db.select().from(schema.houseJourney)
-        .where(eq(schema.houseJourney.id, 1));
+        .where(eq(schema.houseJourney.id, rowId));
       const existing = rows[0];
       const hundredths = Math.round(args.progress * 100);
       const values = {
@@ -1168,27 +1224,27 @@ export const Actions = {
       };
       if (existing) {
         await db.update(schema.houseJourney).set(values)
-          .where(eq(schema.houseJourney.id, 1));
+          .where(eq(schema.houseJourney.id, rowId));
       } else {
-        await db.insert(schema.houseJourney).values({ id: 1, ...values });
+        await db.insert(schema.houseJourney).values({ id: rowId, ...values });
       }
-      if (existing?.lavaLampFound !== 1 && values.lavaLampFound === 1) {
+      if (!isOwner(ctx) && existing?.lavaLampFound !== 1 && values.lavaLampFound === 1) {
         await log(ctx, "lava-lamp",
           "In Caldera Minima she found Lil' Lava Lamp, glowing away. Of course she did.");
       }
-      if (args.stage === "wonderland" &&
+      if (!isOwner(ctx) && args.stage === "wonderland" &&
           (existing?.wonderlandHundredths ?? 0) < 9000 && values.wonderlandHundredths >= 9000) {
         await log(ctx, "wonderland", "Through Wonderland, grinning: the rabbit hole opened onto ash.");
       }
-      if (args.stage === "volcano" &&
+      if (!isOwner(ctx) && args.stage === "volcano" &&
           (existing?.volcanoHundredths ?? 0) < 9000 && values.volcanoHundredths >= 9000) {
         await log(ctx, "volcano", "She crossed Caldera Minima, ember by ember.");
       }
-      if (args.stage === "temple" &&
+      if (!isOwner(ctx) && args.stage === "temple" &&
           (existing?.templeHundredths ?? 0) < 9000 && values.templeHundredths >= 9000) {
         await log(ctx, "temple", "The Tiny Temple opened: a wormhole, back into space.");
       }
-      if (args.stage === "wormhole" && existing?.wormholeDone !== 1) {
+      if (!isOwner(ctx) && args.stage === "wormhole" && existing?.wormholeDone !== 1) {
         await log(ctx, "wormhole", "Through the wormhole, back into space — and home to the garden.");
       }
       ctx.invalidateQueries();
@@ -1267,6 +1323,17 @@ export const Actions = {
       recipientSessions: z.number(),
       recipientTaps: z.number(),
       lastRecipientActivityAt: z.string().nullable(),
+      // Her canonical saved state (row 1), read server-side so
+      // the dashboard shows where she actually resumes even
+      // between telemetry heartbeats.
+      recipientSavedState: z.object({
+        approachProgress: z.number(), beat: z.number(),
+        finale: z.boolean(), checkpoint: z.boolean(),
+        astralProgress: z.number(), houseRoom: z.number(),
+        houseCompleted: z.boolean(), answers: z.number(),
+        coupons: z.number(), prismUnlocked: z.boolean(),
+        updatedAt: z.string().nullable(),
+      }),
       sessions: z.array(z.object({
         viewerKind: z.string(), scene: z.string(), progress: z.string(),
         tapCount: z.number(), startedAt: z.string(), lastSeenAt: z.string(),
@@ -1287,6 +1354,16 @@ export const Actions = {
       const heatmap = await db.select().from(schema.telemetryHeatmap)
         .where(eq(schema.telemetryHeatmap.viewerKind, "recipient"));
       const recipient = sessions.filter((r) => r.viewerKind === "recipient");
+      const savedProgress = (await db.select().from(schema.progress)
+        .where(eq(schema.progress.id, RECIPIENT_STATE_ROW)))[0];
+      const savedAstral = (await db.select().from(schema.astralJourney)
+        .where(eq(schema.astralJourney.id, RECIPIENT_STATE_ROW)))[0];
+      const savedHouse = (await db.select().from(schema.houseJourney)
+        .where(eq(schema.houseJourney.id, RECIPIENT_STATE_ROW)))[0];
+      const savedUpgrades = (await db.select().from(schema.upgradeState)
+        .where(eq(schema.upgradeState.id, RECIPIENT_STATE_ROW)))[0];
+      const savedAnswers = await db.select().from(schema.answers);
+      const savedCoupons = await db.select().from(schema.coupons);
       return {
         now: now.toISOString(),
         activeRecipientSessions: recipient
@@ -1295,6 +1372,24 @@ export const Actions = {
         recipientTaps: recipient.reduce((n, r) => n + r.tapCount, 0),
         lastRecipientActivityAt: recipient[0]
           ? recipient[0].lastSeenAt.toISOString() : null,
+        recipientSavedState: {
+          approachProgress: savedProgress
+            ? approachProgressFromHundredths(savedProgress.approachStep) : 0,
+          beat: savedProgress?.beat ?? 0,
+          finale: savedProgress?.finale === 1,
+          checkpoint: savedAstral?.checkpoint === 1,
+          astralProgress: savedAstral
+            ? Math.max(savedAstral.step, savedAstral.progressHundredths / 100)
+            : 0,
+          houseRoom: savedHouse?.room ?? 0,
+          houseCompleted: savedHouse?.completed === 1,
+          answers: savedAnswers.filter((a) => a.skipped !== 1).length,
+          coupons: savedCoupons.length,
+          prismUnlocked: savedUpgrades
+            ? upgradeStateOut(savedUpgrades).prismUnlocked : false,
+          updatedAt: savedProgress
+            ? savedProgress.updatedAt.toISOString() : null,
+        },
         sessions: sessions.slice(0, 50).map((r) => ({
           viewerKind: r.viewerKind, scene: r.scene, progress: r.progress,
           tapCount: r.tapCount, startedAt: r.startedAt.toISOString(),
@@ -1316,14 +1411,17 @@ export const Actions = {
     async handler(ctx): Promise<z.infer<typeof okResponse>> {
       if (!isOwner(ctx)) throw new Error("Only Dayne can replant the garden.");
       const db = ctx.db<typeof schema>();
-      await ensureProgress(ctx);
+      const rowId = RECIPIENT_STATE_ROW;
+      await ensureProgress(ctx, rowId);
       await db.batch([
-        db.update(schema.progress).set({ beat: 0, discovered: "[]", fragments: "[]", finale: 0, growth: 0, approachStep: 0, updatedAt: new Date() }).where(eq(schema.progress.id, 1)),
+        db.update(schema.progress).set({ beat: 0, discovered: "[]", fragments: "[]", finale: 0, growth: 0, approachStep: 0, updatedAt: new Date() }).where(eq(schema.progress.id, rowId)),
         db.delete(schema.answers),
         db.delete(schema.coupons),
         db.delete(schema.grown),
-        db.delete(schema.astralJourney),
-        db.delete(schema.houseJourney),
+        db.delete(schema.astralJourney)
+          .where(eq(schema.astralJourney.id, rowId)),
+        db.delete(schema.houseJourney)
+          .where(eq(schema.houseJourney.id, rowId)),
         db.delete(schema.journal),
       ]);
       await log(ctx, "reset", "Dayne replanted the garden for a fresh discovery.");

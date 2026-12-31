@@ -26,3 +26,22 @@ export function viewerIsRissOrOwner(v: ViewerLike, rissMuseId: string): boolean 
   if (v.source === "local") return v.onBehalfOf?.museId === rissMuseId;
   return false;
 }
+
+/**
+ * Saved-state row separation (Dayne, 2027-01-01): row 1 is
+ * Riss's canonical journey — the only row her play reads or
+ * writes, so she starts at the tiny red dot and completes the
+ * opening herself. Row 2 is Dayne's owner preview: his testing
+ * can never advance, unlock or reset her state. Anyone else
+ * gets no row (null) and stays locked out.
+ */
+export const RECIPIENT_STATE_ROW = 1;
+export const OWNER_PREVIEW_STATE_ROW = 2;
+
+export function stateRowIdForViewer(
+  v: ViewerLike, rissMuseId: string,
+): number | null {
+  if (viewerIsOwner(v)) return OWNER_PREVIEW_STATE_ROW;
+  if (viewerIsRissOrOwner(v, rissMuseId)) return RECIPIENT_STATE_ROW;
+  return null;
+}

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { viewerIsOwner, viewerIsRissOrOwner } from "./auth";
+import {
+  OWNER_PREVIEW_STATE_ROW, RECIPIENT_STATE_ROW,
+  stateRowIdForViewer, viewerIsOwner, viewerIsRissOrOwner,
+} from "./auth";
 
 const RISS = "muse-riss-verified-id";
 
@@ -36,5 +39,26 @@ describe("viewerIsRissOrOwner", () => {
     expect(viewerIsRissOrOwner({ source: "local", onBehalfOf: { museId: "" } }, "")).toBe(false);
     expect(viewerIsRissOrOwner({ source: "peer" }, "")).toBe(false);
     expect(viewerIsRissOrOwner({ isOwner: true }, "")).toBe(true); // owner unaffected
+  });
+});
+
+describe("stateRowIdForViewer", () => {
+  test("recipient play reads/writes only her canonical row 1", () => {
+    expect(stateRowIdForViewer({ source: "peer", museId: RISS }, RISS))
+      .toBe(RECIPIENT_STATE_ROW);
+    expect(stateRowIdForViewer(
+      { source: "local", onBehalfOf: { museId: RISS } }, RISS))
+      .toBe(RECIPIENT_STATE_ROW);
+  });
+  test("owner preview is a separate row, never hers", () => {
+    expect(stateRowIdForViewer({ isOwner: true }, RISS))
+      .toBe(OWNER_PREVIEW_STATE_ROW);
+    expect(OWNER_PREVIEW_STATE_ROW).not.toBe(RECIPIENT_STATE_ROW);
+  });
+  test("strangers, guests and spoofed shapes get no state row", () => {
+    expect(stateRowIdForViewer({ source: "peer", museId: "x" }, RISS)).toBeNull();
+    expect(stateRowIdForViewer({ source: "guest", museId: RISS }, RISS)).toBeNull();
+    expect(stateRowIdForViewer(null, RISS)).toBeNull();
+    expect(stateRowIdForViewer({ source: "peer", museId: "" }, "")).toBeNull();
   });
 });
