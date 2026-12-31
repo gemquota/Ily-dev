@@ -1,9 +1,13 @@
 // Static GitHub Pages shim: no Muse space backend here.
-// Public mode: the bundle renders ONLY the GitHub Pages deployment
-// panel (live from the public GitHub API). No recipient, activity,
-// progress or tap data is embedded, fetched or shown. The fetch
-// intercept below is a backstop: any stray action call gets an
-// empty dashboard, never real data. Writes persist nothing.
+// Public mode: the bundle renders ONLY the live anonymous
+// public-ILY activity panel (from the telemetry relay at
+// https://ily-telemetry.vercel.app/api/telemetry, whose CORS
+// allows this origin) and the GitHub Pages deployment panel
+// (live from the public GitHub API). No recipient identity,
+// photos, answers or private dashboard data is embedded,
+// fetched or shown. The fetch intercept below is a backstop:
+// any stray action call gets an empty dashboard, never real
+// data. Writes persist nothing.
 (function () {
   window.__ILY_ACTIVITY_PUBLIC__ = true;
   const empty = {
@@ -35,7 +39,7 @@
             ? {
                 started: false,
                 reason:
-                  "Public deployment-only copy: live recipient data stays in the private ILY Activity space.",
+                  "Public copy: the private recipient dashboard stays in the ILY Activity space.",
               }
             : { ok: true, cleared: true };
       return new Response(JSON.stringify({ data }), {
