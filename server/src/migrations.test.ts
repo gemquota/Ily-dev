@@ -25,7 +25,7 @@ const tables = (db: Database) =>
 
 describe("drizzle migrations", () => {
   test("fresh install: all migrations apply, core tables exist", () => {
-    expect(files.length).toBe(18);
+    expect(files.length).toBe(19);
     const db = new Database(":memory:");
     for (const f of files) apply(db, f);
     for (const t of ["progress", "answers", "coupons", "photos", "sync_runs",

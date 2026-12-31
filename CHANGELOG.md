@@ -4,6 +4,13 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.35 — 2027-01-01
+
+- Prism reset (Dayne): migration `0019_reset_prism` clears the
+  stored upgrade state — Prism back to unfound, tiers empty,
+  Shimmer balance/credit/lifetime zeroed — so it is discovered
+  fresh by tapping its shard, with no menu or button before then.
+
 ## vD:0.19.34 — 2027-01-01
 
 - Demo and Restart buttons hidden (Dayne): DEMO stays behind the

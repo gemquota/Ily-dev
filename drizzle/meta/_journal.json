@@ -127,6 +127,13 @@
       "when": 1798611327622,
       "tag": "0018_add_wonderland_progress",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798727344305,
+      "tag": "0019_reset_prism",
+      "breakpoints": true
     }
   ]
 }
