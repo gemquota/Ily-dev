@@ -1,6 +1,11 @@
 import { spaceQueryClient } from "@hatch/space-sdk/client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { StrictMode, useRef, useState } from "react";
+import {
+  StrictMode,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createRoot } from "react-dom/client";
 import "./theme.css";
 import { App } from "./App";
@@ -12,13 +17,24 @@ import { useRecipientTelemetry } from "./Telemetry";
    files, code and data are retained untouched — App.tsx and
    everything it pulls in still live in the repo, just not
    rendered until started. Triple-tapping the invisible
-   100x100 button fixed at the top-right corner (three taps
-   within 800ms) starts the retained game in place of this
-   lander (Dayne, 2027-01-01); single/double taps and taps
-   elsewhere do nothing. The button is truly invisible — no
-   background, border, outline or tap highlight — and fixed
-   out of flow, so it shifts nothing and never covers the
-   message or the Respond button.
+   100x100 button fixed at the top-right corner starts the
+   retained game in place of this lander (Dayne, 2027-01-01);
+   single/double taps and taps elsewhere do nothing. The
+   button is truly invisible — no background, border, outline,
+   tap highlight or accessible name — and fixed out of flow,
+   so it shifts nothing and never covers the message or the
+   Respond button.
+   Robust triple-tap (vD:0.19.42): the first cut counted
+   onClick within a sliding 800ms window and failed the live
+   Pages retest — three real/automated taps whose total span
+   exceeded 800ms silently expired the first tap, so the
+   count never reached 3. Now pointerdown (primary pointer
+   only, counted on press, not release) within a 1500ms
+   window, kept in a ref so re-renders/telemetry heartbeats
+   cannot reset it. The subsequent click is never counted,
+   so one physical tap counts exactly once; the button is
+   non-focusable and aria-hidden, so there is no keyboard
+   path to double-count either.
    The lander itself is tracked (Dayne, 2027-01-01): the same
    recipient telemetry the game uses runs here with scene
    "broken-heart", so visits, taps and last activity reach
@@ -31,10 +47,19 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
     progress: "lander",
   });
   const cornerTapsRef = useRef<number[]>([]);
-  const handleCornerTap = () => {
+  const handleCornerPointerDown = (
+    e: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
+    // Primary pointer only: a second finger resting in the
+    // corner must not count, and right/middle mouse buttons
+    // are not taps.
+    if (!e.isPrimary) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // No focus, no compat mouse/click sequence to double-count.
+    e.preventDefault();
     const now = performance.now();
     const taps = [
-      ...cornerTapsRef.current.filter((t) => now - t <= 800),
+      ...cornerTapsRef.current.filter((t) => now - t <= 1500),
       now,
     ];
     if (taps.length >= 3) {
@@ -51,16 +76,20 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
     >
       <button
         type="button"
-        aria-label="Start the game"
+        aria-hidden="true"
         tabIndex={-1}
-        onClick={handleCornerTap}
-        className="fixed top-0 right-0 z-50 m-0 border-0 bg-transparent p-0 outline-none focus:outline-none"
+        onPointerDown={handleCornerPointerDown}
+        className="fixed top-0 right-0 z-50 m-0 border-0 bg-transparent p-0 outline-none select-none focus:outline-none"
         style={{
           width: 100,
           height: 100,
           background: "transparent",
           backgroundImage: "none",
+          boxShadow: "none",
+          color: "transparent",
+          cursor: "default",
           WebkitTapHighlightColor: "transparent",
+          WebkitUserSelect: "none",
           touchAction: "manipulation",
           appearance: "none",
         }}

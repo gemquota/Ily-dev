@@ -45,6 +45,8 @@ Free text is never sent to that public relay.
 
 Triple-tap start (2027-01-01): the lander carries a truly
 invisible 100x100 button fixed at the top-right corner; three
-taps within 800ms render the retained game (App) in place of
-HiddenScreen. No state/data change — recipient row still
+primary-pointer pointerdown taps within 1500ms render the
+retained game (App) in place of HiddenScreen (vD:0.19.42
+repair: the original onClick/800ms window failed the live
+Pages retest). No state/data change — recipient row still
 starts fresh at the tiny red dot, owner preview separate.

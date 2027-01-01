@@ -4,6 +4,26 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.42 — 2027-01-01
+
+- Robust invisible triple-tap start (repair): the vD:0.19.41
+  button counted `onClick` within a sliding 800ms window and
+  failed the live Pages retest — three taps spanning more
+  than 800ms (browser-automation round-trips, slower real
+  fingers) silently expired the first tap, so the count
+  never reached 3. It now counts primary-pointer
+  `pointerdown` events (on press, not release) within a
+  1500ms window, kept in a ref so re-renders/telemetry
+  heartbeats cannot reset it; the subsequent click is never
+  counted, so one physical tap counts exactly once. The
+  revealing `aria-label="Start the game"` is removed; the
+  button is `aria-hidden`, non-focusable, and has no
+  outline/background/tap-highlight/pressed gradient. Still
+  100x100 fixed top-right; single/double taps and taps
+  elsewhere do nothing. Lander message, Respond, lander
+  telemetry, game state/data, fresh red-dot start,
+  dev/demo/restart hidden and Prism gated — all unchanged.
+
 ## vD:0.19.41 — 2027-01-01
 
 - Invisible triple-tap start (Dayne): a truly invisible
