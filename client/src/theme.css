@@ -161,7 +161,7 @@ button {
 
 .ily-beat { animation: ily-beat 1.6s ease-in-out infinite; transform-origin: center; }
 
-/* Neon heart lander (vD:0.19.46): the ILY X lander language —
+/* Neon heart lander (vD:0.19.46; heart is the start button since vD:0.19.47): the ILY X lander language —
    dark ground, delicate centred type with a subtle luster,
    generous negative space — with a glowing neon heart where
    ILY X carries its cursive x. Layered pink/red neon glow,

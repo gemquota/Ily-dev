@@ -144,11 +144,15 @@ export const DEV_REPO = {
    language (delicate centred luster type, negative space)
    with a glowing neon heart where ILY X has its cursive x;
    message/Respond/triple-tap unchanged, is dev 0.19.46.
+   Long redacted lander message + heading removed, ILY X
+   lander quote in their place, neon heart is now the start
+   button (Respond discreet below, triple-tap preserved),
+   is dev 0.19.47.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.45";
-const DEV_VERSION_CORE = "0.19.46";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.46";
+const DEV_VERSION_CORE = "0.19.47";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =

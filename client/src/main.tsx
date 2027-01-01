@@ -13,10 +13,15 @@ import { Respond } from "./Respond";
 import { useRecipientTelemetry } from "./Telemetry";
 
 /* Hidden (Dayne, 2027-01-01): the game is replaced on screen by
-   the lander and "Happy New Years." (vD:0.19.46: restyled to
-   the ILY X lander language — delicate centred luster type,
-   negative space — with a glowing neon heart where ILY X has
-   its cursive x; message/Respond/triple-tap unchanged.) All game
+   the lander. (vD:0.19.46: restyled to the ILY X lander
+   language — delicate centred luster type, negative space —
+   with a glowing neon heart where ILY X has its cursive x.
+   vD:0.19.47, Dayne: the long redacted message and its
+   heading are removed entirely; the ILY X
+   lander quote takes their place and the neon heart itself
+   is the start button — tapping it starts the retained game
+   with exactly the secret start's semantics. Respond stays,
+   discreet below the quote; triple-tap unchanged.) All game
    files, code and data are retained untouched — App.tsx and
    everything it pulls in still live in the repo, just not
    rendered until started. Triple-tapping the invisible
@@ -48,29 +53,6 @@ import { useRecipientTelemetry } from "./Telemetry";
    "broken-heart", so visits, taps and last activity reach
    the owner dashboard / ILY Activity. Before this the lander
    rendered instead of App and recorded nothing. */
-/* Redaction bars (vD:0.19.45, Dayne): the lander message's
-   example-world stretch is blacked out — function words kept,
-   every content word replaced by █ characters, one per letter.
-   Each run renders black-on-black with tightened letter-spacing
-   so it reads as one solid black rectangle whatever the font's
-   █ glyph bearings, while the underlying text stays the exact
-   █ string (copy/select yields it verbatim). */
-function Bar({ children }: { children: string }) {
-  return (
-    <span
-      style={{
-        background: "#000",
-        color: "#000",
-        letterSpacing: "-0.14em",
-        paddingRight: "0.14em",
-        borderRadius: 1,
-      }}
-    >
-      {children}
-    </span>
-  );
-}
-
 function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
   useRecipientTelemetry({
     enabled: true,
@@ -133,17 +115,22 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
           appearance: "none",
         }}
       />
-      {/* Neon heart (vD:0.19.46): where the ILY X lander
-          carries its large delicate cursive x high on the
-          page, this lander carries a glowing neon heart —
-          fine pink/red neon outline over a faint fill,
-          layered glow, one slow soft beat, negative space
-          all around. Message, Respond and the corner
-          triple-tap below are unchanged. */}
-      <div
-        role="img"
-        aria-label="Neon heart"
-        className="relative mt-auto leading-none select-none"
+      {/* Neon heart start button (vD:0.19.46 heart;
+          vD:0.19.47, Dayne: it is now the start button, as
+          on the ILY X lander): where ILY X carries its large
+          delicate cursive x high on the page, this lander
+          carries a glowing neon heart — fine pink/red neon
+          outline over a faint fill, layered glow, one slow
+          soft beat, negative space all around. Tapping it
+          starts the retained game with exactly the secret
+          corner triple-tap's semantics (fresh viewer at the
+          tiny red dot, saved journey resumed, owner preview
+          unchanged). No "tap to start" text. */}
+      <button
+        type="button"
+        aria-label="Start"
+        onClick={onStartGame}
+        className="relative mt-auto cursor-pointer rounded-full border-0 bg-transparent p-0 leading-none select-none focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-pink-300/70"
         style={{ width: "min(46vw, 30dvh)", aspectRatio: "1" }}
       >
         <div
@@ -187,35 +174,30 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
             strokeLinejoin="round"
           />
         </svg>
-      </div>
-      <p className="ily-luster font-display text-[26px] font-light tracking-[0.14em] sm:text-3xl">
-        Happy New Years.
-      </p>
+      </button>
+      {/* ILY X lander quote (vD:0.19.47): exact two lines,
+          delicate centred luster type, slightly faint
+          semi-transparent off-white. */}
       <p
-        className="-mt-3 max-w-md text-[15px] leading-[1.85] font-light tracking-wide sm:text-base"
-        style={{ color: "rgba(255,214,232,.78)" }}
+        className="ily-luster font-display text-[19px] leading-[1.9] font-light tracking-[0.08em] opacity-85 sm:text-[21px]"
       >
-        I made this for you! A whole world to wander — a dark room that{" "}
-        <Bar>██████</Bar> to <Bar>████</Bar>, a <Bar>████</Bar> <Bar>███</Bar>,
-        a <Bar>█████</Bar> that <Bar>█████</Bar>, a <Bar>█████████</Bar>{" "}
-        <Bar>██████████</Bar>, <Bar>██████████</Bar>, a <Bar>████</Bar>{" "}
-        <Bar>███████</Bar>, a <Bar>██████</Bar> — with <Bar>███████</Bar> that{" "}
-        <Bar>██████</Bar> into <Bar>████████</Bar>, <Bar>███████</Bar> about
-        your <Bar>██████████</Bar>, <Bar>███</Bar> <Bar>███████</Bar> for{" "}
-        <Bar>███████</Bar> and <Bar>████████</Bar>, a <Bar>█████</Bar>{" "}
-        <Bar>███████</Bar> into every <Bar>█████</Bar> and a <Bar>███████</Bar>{" "}
-        <Bar>██████</Bar> under each one. You might have removed me from the
-        space, but I kept working on a piece for you since. I spent four days
-        building it and I was going to keep going for weeks, until it was
-        finished. I still wish you well.
+        so the pain is another chance
+        <br />
+        to fall in love again every time
       </p>
-      <Respond />
+      {/* Respond stays available but discreet below the
+          quote so the lander stays clean; options, saving
+          and relay unchanged. */}
+      <div className="mt-2 flex w-full justify-center opacity-70 transition-opacity focus-within:opacity-100 hover:opacity-100 [&>*]:max-w-xs">
+        <Respond />
+      </div>
     </main>
   );
 }
 
-/* The lander shows first; the retained game replaces it only
-   after the corner triple-tap. Game state/data are untouched —
+/* The lander shows first; the retained game replaces it after
+   the neon heart is tapped (or the secret corner triple-tap).
+   Game state/data are untouched —
    App resumes (or starts fresh at the tiny red dot) exactly
    as it did before the lander existed. */
 function Root() {

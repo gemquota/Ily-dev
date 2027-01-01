@@ -4,6 +4,31 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.47 — 2027-01-02
+
+- ILY X message + heart start (Dayne): the long redacted
+  lander message and its heading are removed entirely — no
+  trace of that text on the lander. In their place, the
+  ILY X lander quote, exact two lines: "so the pain is
+  another chance" / "to fall in love again every time" —
+  delicate centred luster type, slightly faint
+  semi-transparent off-white. The neon heart is now the
+  start button (accessible label "Start", no "tap to
+  start" text): tapping it starts the retained game with
+  exactly the secret start's semantics — fresh viewer at
+  the tiny red dot in the Dark Room, saved journey resumed,
+  owner preview unchanged; neon glow, slow beat and
+  reduced-motion handling kept. Respond stays available
+  but discreet below the quote — all six options, response
+  saving/relay and past responses unchanged. Preserved
+  exactly: invisible 100x100 top-right triple-tap secret
+  start (2s per tap), in-game top-left Reset pill with
+  confirm, recipient/owner row separation, broken-heart
+  telemetry, Prism gated, dev/demo/restart hidden, all
+  game state/data untouched. Same lander exported to the
+  GitHub Pages (Ily-dev) bundle, pages-shim telemetry
+  relay preserved.
+
 ## vD:0.19.46 — 2027-01-02
 
 - Neon-heart lander (Dayne): the broken-heart lander is
