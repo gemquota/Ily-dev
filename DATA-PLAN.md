@@ -55,3 +55,16 @@ separate. In-game Reset (vD:0.19.43): top-left pill with
 confirm/cancel; resetJourney resets only the current
 viewer's progress/astral/house rows, never the other row,
 lander responses or telemetry.
+
+Lander redaction (2027-01-01, vD:0.19.45): the example-world
+stretch of the broken-heart lander message is blacked out in
+client/src/main.tsx (Bar component: █ runs black-on-black,
+copy/select yields the exact █ string; function words and
+"a dark room" kept, corrected sentence order preserved).
+Exported to ~/workspace/ily-export-latest/ source-only
+(identity value redacted, photos-data absent) with the docs/
+Pages bundle rebuilt from the same build, preserving
+docs/pages-shim.js telemetry relay forwarding and
+docs/.nojekyll; docs/activity is repo-only and untouched by
+the export. Parent pushes one batched commit to
+gemquota/Ily-dev (vD:0.19.44 sentence order + this redaction).

@@ -135,12 +135,17 @@ export const DEV_REPO = {
    pointerdown repair.) In-game top-left Reset button with
    confirm/cancel (per-viewer row only), slightly smaller
    lander text, and the triple-tap allowance widened to 2s
-   per tap, is dev 0.19.43.
+   per tap, is dev 0.19.43. Lander message sentence order
+   corrected (the "You might have removed me…" sentence now
+   sits before "I spent four days building it…"), is dev
+   0.19.44. Lander message example-world stretch redacted
+   (function words kept, content words blacked out with █
+   bars), is dev 0.19.45.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.42";
-const DEV_VERSION_CORE = "0.19.43";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.44";
+const DEV_VERSION_CORE = "0.19.45";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =

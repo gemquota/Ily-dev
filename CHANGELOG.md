@@ -4,6 +4,44 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.45 — 2027-01-01
+
+- Lander message redaction (Dayne): the example-world stretch
+  of the broken-heart lander message is blacked out — function
+  words kept (that, a, to, with, into, about, your, for, and,
+  every, under, each), every content word replaced by █
+  characters, one per letter, rendered black-on-black so each
+  run reads as a solid black rectangle while copy/select still
+  yields the exact █ string. "A dark room" stays visible;
+  everything before and after the stretch is unchanged,
+  including the corrected ending order ("You might have
+  removed me…" before "I spent four days building it…", "I
+  still wish you well." last). Smaller lander text, Respond,
+  Reset button, invisible 100x100 top-right triple-tap with 2s
+  per tap, lander telemetry, recipient/owner row separation,
+  fresh red-dot start, dev/demo/restart hidden, Prism gated
+  and all game state/data unchanged from vD:0.19.44. Same
+  redaction exported to the GitHub Pages (Ily-dev) bundle.
+
+## vD:0.19.44 — 2027-01-01
+
+- Lander message sentence order corrected (Dayne): the
+  "You might have removed me from the space, but I kept
+  working on a piece for you since." sentence moves to
+  immediately before "I spent four days building it and I
+  was going to keep going for weeks, until it was
+  finished.", so the message ends "…hidden under each one.
+  You might have removed me from the space, but I kept
+  working on a piece for you since. I spent four days
+  building it and I was going to keep going for weeks,
+  until it was finished. I still wish you well." Wording of
+  every sentence unchanged; only that one sentence moves.
+  Reset button, smaller lander text, invisible 100x100
+  top-right triple-tap with 2s per tap, Respond, lander
+  telemetry, recipient/owner row separation, fresh red-dot
+  start, dev/demo/restart hidden, Prism gated and all game
+  state/data unchanged from vD:0.19.43.
+
 ## vD:0.19.43 — 2027-01-01
 
 - In-game Reset button (Dayne): a small visible `↻ Reset`

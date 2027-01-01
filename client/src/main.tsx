@@ -45,6 +45,29 @@ import { useRecipientTelemetry } from "./Telemetry";
    "broken-heart", so visits, taps and last activity reach
    the owner dashboard / ILY Activity. Before this the lander
    rendered instead of App and recorded nothing. */
+/* Redaction bars (vD:0.19.45, Dayne): the lander message's
+   example-world stretch is blacked out — function words kept,
+   every content word replaced by █ characters, one per letter.
+   Each run renders black-on-black with tightened letter-spacing
+   so it reads as one solid black rectangle whatever the font's
+   █ glyph bearings, while the underlying text stays the exact
+   █ string (copy/select yields it verbatim). */
+function Bar({ children }: { children: string }) {
+  return (
+    <span
+      style={{
+        background: "#000",
+        color: "#000",
+        letterSpacing: "-0.14em",
+        paddingRight: "0.14em",
+        borderRadius: 1,
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
 function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
   useRecipientTelemetry({
     enabled: true,
@@ -118,15 +141,19 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
         className="-mt-2 max-w-md text-base leading-relaxed sm:text-lg"
         style={{ color: "var(--dim)" }}
       >
-        I made this for you! A whole world to wander — a dark room
-        that learns to glow, a star map, a house that bends, a terrarium
-        rainforest, Wonderland, a tiny volcano, a temple — with puzzles that
-        unfold into messages, quizzes about your favourites, IOU coupons for
-        dinners and massages, a story written into every stage and a meaning
-        hidden under each one. I spent four days building it and I was going
-        to keep going for weeks, until it was finished. You might have
-        removed me from the space, but I kept working on a piece for you
-        since. I still wish you well.
+        I made this for you! A whole world to wander — a dark room that{" "}
+        <Bar>██████</Bar> to <Bar>████</Bar>, a <Bar>████</Bar> <Bar>███</Bar>,
+        a <Bar>█████</Bar> that <Bar>█████</Bar>, a <Bar>█████████</Bar>{" "}
+        <Bar>██████████</Bar>, <Bar>██████████</Bar>, a <Bar>████</Bar>{" "}
+        <Bar>███████</Bar>, a <Bar>██████</Bar> — with <Bar>███████</Bar> that{" "}
+        <Bar>██████</Bar> into <Bar>████████</Bar>, <Bar>███████</Bar> about
+        your <Bar>██████████</Bar>, <Bar>███</Bar> <Bar>███████</Bar> for{" "}
+        <Bar>███████</Bar> and <Bar>████████</Bar>, a <Bar>█████</Bar>{" "}
+        <Bar>███████</Bar> into every <Bar>█████</Bar> and a <Bar>███████</Bar>{" "}
+        <Bar>██████</Bar> under each one. You might have removed me from the
+        space, but I kept working on a piece for you since. I spent four days
+        building it and I was going to keep going for weeks, until it was
+        finished. I still wish you well.
       </p>
       <Respond />
     </main>
