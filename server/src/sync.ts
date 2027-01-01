@@ -140,12 +140,15 @@ export const DEV_REPO = {
    sits before "I spent four days building it…"), is dev
    0.19.44. Lander message example-world stretch redacted
    (function words kept, content words blacked out with █
-   bars), is dev 0.19.45.
+   bars), is dev 0.19.45. Lander restyled to the ILY X lander
+   language (delicate centred luster type, negative space)
+   with a glowing neon heart where ILY X has its cursive x;
+   message/Respond/triple-tap unchanged, is dev 0.19.46.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.44";
-const DEV_VERSION_CORE = "0.19.45";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.45";
+const DEV_VERSION_CORE = "0.19.46";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =

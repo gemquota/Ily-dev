@@ -12,8 +12,11 @@ import { App } from "./App";
 import { Respond } from "./Respond";
 import { useRecipientTelemetry } from "./Telemetry";
 
-/* Hidden (Dayne, 2027-01-01): the game is replaced on screen by a
-   single massive broken heart and "Happy New Years." All game
+/* Hidden (Dayne, 2027-01-01): the game is replaced on screen by
+   the lander and "Happy New Years." (vD:0.19.46: restyled to
+   the ILY X lander language — delicate centred luster type,
+   negative space — with a glowing neon heart where ILY X has
+   its cursive x; message/Respond/triple-tap unchanged.) All game
    files, code and data are retained untouched — App.tsx and
    everything it pulls in still live in the repo, just not
    rendered until started. Triple-tapping the invisible
@@ -103,8 +106,12 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
   };
   return (
     <main
-      className="flex h-dvh-safe w-full flex-col items-center justify-start gap-6 overflow-y-auto px-6 py-10 text-center [&>*:last-child]:mb-auto"
-      style={{ background: "var(--bg)", color: "var(--text)" }}
+      className="flex h-dvh-safe w-full flex-col items-center justify-start gap-7 overflow-y-auto px-6 pt-16 pb-12 text-center [&>*:last-child]:mb-auto"
+      style={{
+        background:
+          "radial-gradient(ellipse 90% 52% at 50% 21%, rgba(255,46,136,.13), rgba(255,20,70,.05) 46%, transparent 72%), #030102",
+        color: "var(--text)",
+      }}
     >
       <button
         type="button"
@@ -126,20 +133,67 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
           appearance: "none",
         }}
       />
+      {/* Neon heart (vD:0.19.46): where the ILY X lander
+          carries its large delicate cursive x high on the
+          page, this lander carries a glowing neon heart —
+          fine pink/red neon outline over a faint fill,
+          layered glow, one slow soft beat, negative space
+          all around. Message, Respond and the corner
+          triple-tap below are unchanged. */}
       <div
         role="img"
-        aria-label="Broken heart"
-        className="mt-auto leading-none select-none"
-        style={{ fontSize: "min(64vw, 42dvh)" }}
+        aria-label="Neon heart"
+        className="relative mt-auto leading-none select-none"
+        style={{ width: "min(46vw, 30dvh)", aspectRatio: "1" }}
       >
-        💔
+        <div
+          aria-hidden="true"
+          className="ily-neon-halo absolute inset-[-38%] rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(255,46,136,.30) 0%, rgba(255,20,70,.13) 42%, transparent 68%)",
+          }}
+        />
+        <svg
+          viewBox="0 0 100 100"
+          className="ily-neon-heart relative h-full w-full"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="ily-neon-stroke" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#ffd7ea" />
+              <stop offset="34%" stopColor="#ff7ab8" />
+              <stop offset="68%" stopColor="#ff2e88" />
+              <stop offset="100%" stopColor="#ff174f" />
+            </linearGradient>
+            <radialGradient id="ily-neon-fill" cx="50%" cy="38%" r="72%">
+              <stop offset="0%" stopColor="rgba(255,120,180,.30)" />
+              <stop offset="58%" stopColor="rgba(255,46,136,.14)" />
+              <stop offset="100%" stopColor="rgba(255,20,70,.05)" />
+            </radialGradient>
+          </defs>
+          <path
+            d="M50 84 C22 62 10 47 10 32 C10 19 20 10 31.5 10 C40 10 47 15 50 22 C53 15 60 10 68.5 10 C80 10 90 19 90 32 C90 47 78 62 50 84 Z"
+            fill="url(#ily-neon-fill)"
+            stroke="url(#ily-neon-stroke)"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M50 84 C22 62 10 47 10 32 C10 19 20 10 31.5 10 C40 10 47 15 50 22 C53 15 60 10 68.5 10 C80 10 90 19 90 32 C90 47 78 62 50 84 Z"
+            fill="none"
+            stroke="rgba(255,240,248,.85)"
+            strokeWidth="0.55"
+            strokeLinejoin="round"
+          />
+        </svg>
       </div>
-      <p className="font-display text-2xl font-semibold tracking-wide sm:text-3xl">
+      <p className="ily-luster font-display text-[26px] font-light tracking-[0.14em] sm:text-3xl">
         Happy New Years.
       </p>
       <p
-        className="-mt-2 max-w-md text-base leading-relaxed sm:text-lg"
-        style={{ color: "var(--dim)" }}
+        className="-mt-3 max-w-md text-[15px] leading-[1.85] font-light tracking-wide sm:text-base"
+        style={{ color: "rgba(255,214,232,.78)" }}
       >
         I made this for you! A whole world to wander — a dark room that{" "}
         <Bar>██████</Bar> to <Bar>████</Bar>, a <Bar>████</Bar> <Bar>███</Bar>,

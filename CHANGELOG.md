@@ -4,6 +4,27 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.46 — 2027-01-02
+
+- Neon-heart lander (Dayne): the broken-heart lander is
+  restyled to the ILY X lander language — dark ground,
+  delicate centred typography with a subtle rose luster,
+  generous negative space, calm minimal composition. Where
+  ILY X carries a large delicate cursive x high on the page,
+  this lander carries a glowing neon heart: fine pink/red
+  neon outline over a faint fill, layered glow and breathing
+  halo, one slow soft beat (reduced-motion respected).
+  "Happy New Years.", the exact redacted message text and
+  sentence order (█ bars solid, copy yields the exact █
+  string), the Respond button and all six options, response
+  saving/relay, the invisible 100x100 top-right triple-tap
+  secret start (2s per tap), in-game Reset pill,
+  recipient/owner row separation, fresh red-dot start,
+  dev/demo/restart hidden, Prism gated, broken-heart
+  telemetry and all game state/data are unchanged from
+  vD:0.19.45. Same lander exported to the GitHub Pages
+  (Ily-dev) bundle, pages-shim telemetry relay preserved.
+
 ## vD:0.19.45 — 2027-01-01
 
 - Lander message redaction (Dayne): the example-world stretch
