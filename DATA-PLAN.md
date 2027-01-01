@@ -45,8 +45,13 @@ Free text is never sent to that public relay.
 
 Triple-tap start (2027-01-01): the lander carries a truly
 invisible 100x100 button fixed at the top-right corner; three
-primary-pointer pointerdown taps within 1500ms render the
-retained game (App) in place of HiddenScreen (vD:0.19.42
-repair: the original onClick/800ms window failed the live
-Pages retest). No state/data change — recipient row still
-starts fresh at the tiny red dot, owner preview separate.
+primary-pointer pointerdown taps render the retained game
+(App) in place of HiddenScreen (vD:0.19.42 repair: the
+original onClick/800ms window failed the live Pages retest;
+vD:0.19.43: up to 2000ms allowed per tap — per-gap, a longer
+gap resets the count). No state/data change — recipient row
+still starts fresh at the tiny red dot, owner preview
+separate. In-game Reset (vD:0.19.43): top-left pill with
+confirm/cancel; resetJourney resets only the current
+viewer's progress/astral/house rows, never the other row,
+lander responses or telemetry.

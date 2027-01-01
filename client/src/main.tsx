@@ -29,12 +29,17 @@ import { useRecipientTelemetry } from "./Telemetry";
    Pages retest — three real/automated taps whose total span
    exceeded 800ms silently expired the first tap, so the
    count never reached 3. Now pointerdown (primary pointer
-   only, counted on press, not release) within a 1500ms
-   window, kept in a ref so re-renders/telemetry heartbeats
-   cannot reset it. The subsequent click is never counted,
-   so one physical tap counts exactly once; the button is
-   non-focusable and aria-hidden, so there is no keyboard
-   path to double-count either.
+   only, counted on press, not release), kept in a ref so
+   re-renders/telemetry heartbeats cannot reset it. The
+   subsequent click is never counted, so one physical tap
+   counts exactly once; the button is non-focusable and
+   aria-hidden, so there is no keyboard path to double-count
+   either.
+   Per-tap delay (vD:0.19.43, Dayne): each tap may land up
+   to 2000ms after the previous one — the allowance is per
+   gap, not a total-span window, so taps at 0/1.9s/3.8s
+   start the game. A gap over 2000ms resets the count and
+   that tap counts as the first of a fresh sequence.
    The lander itself is tracked (Dayne, 2027-01-01): the same
    recipient telemetry the game uses runs here with scene
    "broken-heart", so visits, taps and last activity reach
@@ -46,7 +51,10 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
     scene: "broken-heart",
     progress: "lander",
   });
-  const cornerTapsRef = useRef<number[]>([]);
+  const cornerTapsRef = useRef<{ count: number; last: number }>({
+    count: 0,
+    last: 0,
+  });
   const handleCornerPointerDown = (
     e: ReactPointerEvent<HTMLButtonElement>,
   ) => {
@@ -58,20 +66,21 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
     // No focus, no compat mouse/click sequence to double-count.
     e.preventDefault();
     const now = performance.now();
-    const taps = [
-      ...cornerTapsRef.current.filter((t) => now - t <= 1500),
-      now,
-    ];
-    if (taps.length >= 3) {
-      cornerTapsRef.current = [];
+    const prev = cornerTapsRef.current;
+    // 2s allowed per tap: a gap over 2000ms since the previous
+    // tap resets the count, and this tap is the first of a
+    // fresh sequence.
+    const count = now - prev.last <= 2000 ? prev.count + 1 : 1;
+    if (count >= 3) {
+      cornerTapsRef.current = { count: 0, last: 0 };
       onStartGame();
     } else {
-      cornerTapsRef.current = taps;
+      cornerTapsRef.current = { count, last: now };
     }
   };
   return (
     <main
-      className="flex min-h-dvh w-full flex-col items-center justify-center gap-6 overflow-y-auto px-6 py-10 pb-safe text-center"
+      className="flex h-dvh-safe w-full flex-col items-center justify-start gap-6 overflow-y-auto px-6 py-10 text-center [&>*:last-child]:mb-auto"
       style={{ background: "var(--bg)", color: "var(--text)" }}
     >
       <button
@@ -97,16 +106,16 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
       <div
         role="img"
         aria-label="Broken heart"
-        className="leading-none select-none"
+        className="mt-auto leading-none select-none"
         style={{ fontSize: "min(64vw, 42dvh)" }}
       >
         💔
       </div>
-      <p className="font-display text-3xl font-semibold tracking-wide sm:text-4xl">
+      <p className="font-display text-2xl font-semibold tracking-wide sm:text-3xl">
         Happy New Years.
       </p>
       <p
-        className="-mt-2 max-w-md text-lg leading-relaxed sm:text-xl"
+        className="-mt-2 max-w-md text-base leading-relaxed sm:text-lg"
         style={{ color: "var(--dim)" }}
       >
         I made this for you! A whole world to wander — a dark room
@@ -115,9 +124,9 @@ function HiddenScreen({ onStartGame }: { onStartGame: () => void }) {
         unfold into messages, quizzes about your favourites, IOU coupons for
         dinners and massages, a story written into every stage and a meaning
         hidden under each one. I spent four days building it and I was going
-        to keep going for weeks, until it was finished. I still wish you
-        well. You might have removed me from the space, but I kept
-        working on a piece for you since.
+        to keep going for weeks, until it was finished. You might have
+        removed me from the space, but I kept working on a piece for you
+        since. I still wish you well.
       </p>
       <Respond />
     </main>

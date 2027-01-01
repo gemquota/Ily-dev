@@ -128,11 +128,19 @@ export const DEV_REPO = {
    dark room only), dark-room messages last twice as long,
    and recipient activity telemetry for the owner dashboard
    (migration 0021), is dev 0.19.37.
+   (0.19.38–0.19.42 landed in the changelog without catching
+   these constants up: recipient state separation + red-dot
+   reset, broken-heart lander + Respond + lander telemetry,
+   invisible top-right triple-tap start and its robust
+   pointerdown repair.) In-game top-left Reset button with
+   confirm/cancel (per-viewer row only), slightly smaller
+   lander text, and the triple-tap allowance widened to 2s
+   per tap, is dev 0.19.43.
    This module throws at load if either core is not strict semver
    or dev is not exactly one bump above the previous dev core. */
 const PUB_VERSION_CORE = "0.19.0";
-const PREVIOUS_DEV_VERSION_CORE = "0.19.36";
-const DEV_VERSION_CORE = "0.19.37";
+const PREVIOUS_DEV_VERSION_CORE = "0.19.42";
+const DEV_VERSION_CORE = "0.19.43";
 const PUB_VERSION = `vA:${PUB_VERSION_CORE}`;
 const DEV_VERSION = `vD:${DEV_VERSION_CORE}`;
 const STRICT_SEMVER =

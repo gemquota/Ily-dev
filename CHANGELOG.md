@@ -4,6 +4,41 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.43 — 2027-01-01
+
+- In-game Reset button (Dayne): a small visible `↻ Reset`
+  pill fixed top-left while the game runs (never on the
+  lander), guarded by a confirm/cancel sheet so a stray tap
+  cannot destroy progress. Confirming calls the new
+  `resetJourney` action, which resets only the current
+  viewer's saved-state rows (progress / astral_journey /
+  house_journey for their row — hers row 1, Dayne's preview
+  row 2) and returns to the tiny red dot; the other row,
+  answers, coupons, grown things, journal, lander responses,
+  telemetry and Shimmer upgrades are untouched. On-device
+  journey keys clear exactly like the owner reset path.
+  The astral star-map star shifts down below the pill so
+  both stay tappable in the astral phase.
+- Lander text slightly smaller (Dayne): "Happy New Years."
+  heading 30px → 24px (36px → 30px at `sm`), message
+  paragraph 18px → 16px (20px → 18px at `sm`). Heart,
+  layout and Respond unchanged. Last two message sentences
+  swapped (Dayne, same pass; wording unchanged): "You might
+  have removed me from the space, but I kept working on a
+  piece for you since. I still wish you well."
+- Triple-tap delay 2s per tap (Dayne; the 2+2 top-right/
+  bottom-left sequence was proposed and immediately
+  withdrawn — the top-right triple-tap stays, no bottom-left
+  button): each tap may land up to 2000ms after the previous
+  one (per-gap allowance, not a total-span window, so taps
+  at 0/1.9s/3.8s start); a gap over 2000ms resets the count
+  and that tap is the first of a fresh sequence. Still the
+  invisible 100x100 top-right button, primary-pointer
+  `pointerdown` in a ref, click never double-counted.
+- Version constants caught up: `DEV_VERSION_CORE` 0.19.37 →
+  0.19.43 (previous 0.19.42), `package.json` carries
+  `"version": "0.19.43"`.
+
 ## vD:0.19.42 — 2027-01-01
 
 - Robust invisible triple-tap start (repair): the vD:0.19.41

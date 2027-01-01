@@ -1419,6 +1419,11 @@ export function App() {
   const [restartResetArmed, setRestartResetArmed] = useState(false);
   const [restartBusy, setRestartBusy] = useState(false);
   const [restartError, setRestartError] = useState("");
+  // In-game Reset (top-left, Dayne 2027-01-01): visible while
+  // the game runs, guarded by a confirm/cancel sheet.
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState("");
   // Bumped on every restart so the Intro remounts from the red dot,
   // even when Restart is tapped mid-approach.
   const [introSession, setIntroSession] = useState(0);
@@ -1608,7 +1613,7 @@ export function App() {
               : `beat ${(beatIdx ?? 0) + 1}/${BEATS.length} · ${stage}`;
   useRecipientTelemetry({
     enabled: !!data && !data.locked && overlay === null && !activityOpen &&
-      !devOpen && !benchActive && !screenshotMode,
+      !resetOpen && !devOpen && !benchActive && !screenshotMode,
     scene: telemetryScene,
     progress: telemetryProgress,
   });
@@ -2443,6 +2448,7 @@ export function App() {
           overrides={data?.contentOverrides ?? []}
         />
         {restartChrome}
+        {resetChrome}
         {/* Owner-only recipient activity dashboard entry: visible
             from the dark room too, not dev UI, never shown to
             the recipient. */}
@@ -2801,6 +2807,121 @@ export function App() {
             >
               Cancel
             </button>
+          </div>
+        </div>
+      )}
+    </>
+  ) : null;
+
+  /* In-game Reset (Dayne, 2027-01-01): a small visible pill
+     fixed top-left while the game runs (never on the lander —
+     App is not rendered there). Confirm/cancel guards it, so
+     a stray tap cannot destroy progress. Confirming resets
+     only the current viewer's journey (resetJourney routes
+     to their own saved-state row server-side; the other row,
+     lander responses and telemetry are untouched), clears
+     the on-device journey keys exactly like the owner
+     reset-and-restart path, and returns to the tiny red dot.
+     Shimmer upgrades persist, as with every reset. */
+  const resetJourneyAndRestart = async () => {
+    if (resetBusy) return;
+    setResetBusy(true);
+    setResetError("");
+    try {
+      await api.resetJourney({});
+      try {
+        window.localStorage.removeItem("ily-approach-step");
+        window.localStorage.removeItem("ily-astral-journey");
+        window.localStorage.removeItem("ily-astral-nav");
+        window.localStorage.removeItem("ily-checkpoint");
+        window.localStorage.removeItem("ily-house-journey");
+        window.localStorage.removeItem("ily-rainforest-progress");
+        window.localStorage.removeItem("ily-wonderland-progress");
+        window.localStorage.removeItem("ily-lava-lamp-found");
+        window.localStorage.removeItem("ily-lava-heat");
+      } catch { /* ignore */ }
+      setHouseState(normalizeHouseState(null));
+      setRainforestProgress(0);
+      setWonderlandProgress(0);
+      setVolcanoProgress(0);
+      setTempleProgress(0);
+      setLavaFound(false);
+      setLavaHeat(0);
+      setLampNarration(false);
+      await refresh();
+      setBeatIdx(0);
+      setStage("puzzle");
+      setQIdx(0);
+      setResetOpen(false);
+      setNotice("Reset. Back to the tiny red dot.");
+      restartOpening();
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not reset. Try again.";
+      setResetError(message);
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const resetChrome = data && !data.locked ? (
+    <>
+      <button
+        type="button"
+        data-tap-combo="exclude"
+        aria-label="Reset"
+        aria-haspopup="dialog"
+        disabled={benchActive || resetBusy}
+        onClick={() => { setResetError(""); setResetOpen(true); }}
+        className="fixed left-3 top-safe z-[70] mt-2 flex h-10 items-center gap-1.5 rounded-full border border-pink-300/70 bg-black/80 px-4 font-display text-sm font-bold text-pink-50 shadow-[0_0_16px_rgba(255,46,136,0.45)] backdrop-blur transition active:scale-95 disabled:opacity-50"
+      >
+        <span aria-hidden="true" className="text-base leading-none text-[#ff2e88]">↻</span>
+        Reset
+      </button>
+
+      {resetOpen && (
+        <div
+          data-tap-combo="exclude"
+          className="fixed inset-0 z-[85] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reset the journey"
+        >
+          <button
+            type="button"
+            aria-label="Cancel reset"
+            disabled={resetBusy}
+            onClick={() => setResetOpen(false)}
+            className="absolute inset-0 h-full w-full cursor-default"
+          />
+          <div className="ily-rise relative w-full max-w-md rounded-t-3xl border border-white/10 bg-[#0d040c]/95 p-5 pb-safe text-pink-50 sm:rounded-3xl sm:p-6">
+            <h2 className="font-display text-2xl font-bold">Reset the journey?</h2>
+            <p className="mt-2 text-sm font-medium text-pink-100">
+              This takes you back to the tiny red dot and clears
+              your journey progress. It cannot be undone.
+            </p>
+            {resetError && (
+              <p role="alert" className="mt-3 rounded-2xl bg-[#c2185b]/25 px-4 py-2.5 text-sm font-semibold text-pink-50">
+                {resetError}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => void resetJourneyAndRestart()}
+                className="rounded-full bg-[#c2185b] px-5 py-2.5 font-bold text-white shadow transition active:scale-95 disabled:opacity-60"
+              >
+                {resetBusy ? "Resetting…" : "Yes, reset"}
+              </button>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => setResetOpen(false)}
+                className="rounded-full bg-white/10 px-5 py-2.5 font-bold text-pink-200 transition active:scale-95 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}

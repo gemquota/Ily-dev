@@ -1540,5 +1540,35 @@ export const Actions = {
       return { ok: true };
     },
   }),
+
+  /* In-game Reset button (Dayne, 2027-01-01): resets the
+     CURRENT viewer's journey to the tiny red dot, scoped to
+     that viewer's own saved-state rows only (progress,
+     astral_journey, house_journey for stateRowId(ctx) — her
+     row 1 for Riss, Dayne's preview row 2 for the owner).
+     The other row, answers, coupons, grown things, journal,
+     lander responses, telemetry and Shimmer upgrades are
+     never touched (upgrades persist across resets, as with
+     resetWorld). Locked/unknown viewers get no row and the
+     action throws, exactly like every gameplay write. */
+  resetJourney: defineAction({
+    description: "Resets the current viewer's own ILY journey to the tiny red dot, touching only their saved-state row.",
+    request: z.object({}),
+    response: okResponse,
+    async handler(ctx): Promise<z.infer<typeof okResponse>> {
+      const rowId = stateRowId(ctx);
+      const db = ctx.db<typeof schema>();
+      await ensureProgress(ctx, rowId);
+      await db.batch([
+        db.update(schema.progress).set({ beat: 0, discovered: "[]", fragments: "[]", finale: 0, growth: 0, approachStep: 0, updatedAt: new Date() }).where(eq(schema.progress.id, rowId)),
+        db.delete(schema.astralJourney)
+          .where(eq(schema.astralJourney.id, rowId)),
+        db.delete(schema.houseJourney)
+          .where(eq(schema.houseJourney.id, rowId)),
+      ]);
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
   ...syncActions,
 } satisfies ActionsModule;

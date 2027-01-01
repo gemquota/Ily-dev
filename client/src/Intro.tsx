@@ -3983,7 +3983,7 @@ export function Intro({
             data-tap-combo="exclude"
             aria-label="Look through the glowing star — open the astral star map"
             onClick={() => setMapOpen(true)}
-            className="absolute left-3 top-safe z-30 mt-2 flex h-12 w-12 items-center justify-center rounded-full text-2xl text-pink-200 outline-none focus-visible:ring-2 focus-visible:ring-pink-300/70"
+            className="absolute left-3 top-safe z-30 mt-[3.25rem] flex h-12 w-12 items-center justify-center rounded-full text-2xl text-pink-200 outline-none focus-visible:ring-2 focus-visible:ring-pink-300/70"
             style={{ textShadow: "0 0 14px rgba(255,46,136,0.95)" }}
           >
             <span aria-hidden="true" className="ily-beat block">✦</span>
