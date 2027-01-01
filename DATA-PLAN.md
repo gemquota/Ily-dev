@@ -42,3 +42,9 @@ https://ily-telemetry.vercel.app/api/telemetry (relay verified
 gemquota.github.io) when hostname is *.github.io; preset
 lander responses report as progress "responded-<key>".
 Free text is never sent to that public relay.
+
+Triple-tap start (2027-01-01): the lander carries a truly
+invisible 100x100 button fixed at the top-right corner; three
+taps within 800ms render the retained game (App) in place of
+HiddenScreen. No state/data change — recipient row still
+starts fresh at the tiny red dot, owner preview separate.

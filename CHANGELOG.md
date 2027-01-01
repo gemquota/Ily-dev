@@ -4,6 +4,17 @@ Dev versions are strict semver (`vD:` channel prefix outside the
 core) and bump on every dev commit. Pub (`vA:`) only moves when a
 pub snapshot is published to `gemquota/Ily-pub`.
 
+## vD:0.19.41 — 2027-01-01
+
+- Invisible triple-tap start (Dayne): a truly invisible
+  100x100 button fixed at the top-right corner of the
+  broken-heart lander; three taps within 800ms render the
+  retained game (`App`) in place of the lander. Single/double
+  taps and taps elsewhere do nothing. Lander content, Respond
+  and lander telemetry (scene `broken-heart`) unchanged; the
+  recipient still starts fresh at the tiny red dot with
+  dev/demo/restart hidden and Prism gated.
+
 ## vD:0.19.40 — 2027-01-01
 
 - "Respond" button on the broken-heart lander (Dayne): options
