@@ -22,7 +22,7 @@
       snapshotCapturedAt: null,
       snapshotStale: false,
     },
-    taps: { total: 0, last24h: 0, lastTapAt: null, byScene: [] },
+    taps: { total: 0, last24h: 0, lastTapAt: null, byScene: [], byActor: [] },
     heatmap: { cols: 18, rows: 24, cells: Array(432).fill(0), max: 0, plotted: 0 },
     activityByDay: [],
     timeline: [],
