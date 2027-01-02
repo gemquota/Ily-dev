@@ -35,3 +35,5 @@ recipient dashboard lives solely in the ILY Activity Muse space
 (which shows the same three tabs with real Space data; there the
 telemetry is read server-side because the relay's CORS is pinned to
 this Pages origin).
+
+Comprehensive metrics log (2027-01-02): owner-only, private Space tab only; never mounted or fetched on this public copy. The shim answers getMetrics with an empty log. Bundle restage + push are batched with the parent's single approval after the artifact rebuild.

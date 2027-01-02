@@ -7,7 +7,7 @@
 // panel (live from the public GitHub API); the Space tab is a
 // private/not-published notice, and Combined counts public Pages
 // data only, labelled as such (its private dashboard query is
-// disabled). No recipient identity,
+// disabled). Metrics log is owner-only and never mounted here. No recipient identity,
 // photos, answers/lander responses or private dashboard data is embedded,
 // fetched or shown. The fetch intercept below is a backstop:
 // any stray action call gets an empty dashboard, never real
@@ -41,6 +41,8 @@
       const data =
         action === "getDashboard"
           ? empty
+          : action === "getMetrics"
+            ? { events: [], exactCount: 0, legacyCount: 0, instrumentationPublished: false, generatedAt: new Date().toISOString() }
           : action === "refreshFromIly"
             ? {
                 started: false,

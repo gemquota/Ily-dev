@@ -1,19 +1,303 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="color-scheme" content="dark" />
-    <!-- Empty inline icon: stops the browser fetching /favicon.ico, which
-         lives outside the space's routes and fails auth. -->
-    <link rel="icon" href="data:," />
-    <title>ILY X Activity</title>
-    
-  <link rel="stylesheet" crossorigin href="./assets/index-hsjxeav0.css"><!-- ILY X Activity public Pages copy: three tabs (Combined / Space / Pages); deployment status live from GitHub API, Space tab private/not published, no X telemetry relay yet so no Pages activity numbers, no recipient data, 2027-01-01 -->
-  <script src="./pages-shim.js"></script><script type="module" crossorigin src="./assets/index-wapxb559.js"></script></head>
-  <body>
-    <div
-      data-generated-space-root=""
-    ></div>
-  </body>
-</html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ILY X Activity — comprehensive tracker</title>
+<style>
+:root{--bg:#0b0710;--card:#17101f;--card2:#1f1629;--text:#f5eef8;--dim:#b9a8c4;--line:#382a47;--accent:#ff5c7a;--gold:#ffc46b;--cyan:#6be7ff;--green:#7dffb0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:14px 12px 48px}h1{font-size:26px;margin:4px 0}h2{font-size:18px;margin:0 0 10px}h3{font-size:15px;margin:14px 0 6px}
+.sub,.dim{color:var(--dim);font-size:13px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:12px 0;overflow:hidden}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat b{display:block;font-size:22px;overflow-wrap:anywhere}.stat span{color:var(--dim);font-size:12px}
+button,select,input{background:#241833;color:var(--text);border:1px solid var(--line);border-radius:999px;padding:8px 12px;min-height:40px;font:inherit}
+button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}button:active{transform:scale(.98)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>*{max-width:100%}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.scroll{overflow:auto;-webkit-overflow-scrolling:touch}.banner{border:1px solid var(--gold);border-radius:12px;padding:12px;background:#2a1e10}
+canvas.heat{width:min(100%,390px);aspect-ratio:20/32;display:block;margin:auto;background:#120a1a;border:1px solid var(--line);border-radius:12px}
+.bars{display:flex;align-items:end;gap:3px;height:110px;border-bottom:1px solid var(--line);overflow-x:auto;padding-top:8px}
+.bar{flex:1 0 14px;background:linear-gradient(180deg,var(--cyan),var(--accent));border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.bar i{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%) rotate(-45deg);font-size:9px;color:var(--dim);font-style:normal;white-space:nowrap}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin:2px;font-size:12px}
+svg.gesture{width:64px;height:64px;background:#120a1a;border:1px solid var(--line);border-radius:8px}
+@media(max-width:430px){main{padding:10px 8px 40px}h1{font-size:22px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat b{font-size:18px}th,td{padding:5px 6px}}
+</style></head><body><main>
+<h1>💔→✨ ILY X Activity</h1>
+<p class="sub">Fully comprehensive activity tracker &amp; metrics log. Owner-only in the Space; this staged Pages copy contains no recipient data and reads only events already on this device / imported by the owner. Actor classes are <b>never merged</b> — every total, average and heatmap is per-actor.</p>
+<div id="empty" class="banner" hidden><b>No exact events yet — instrumentation pending.</b><br>
+<span class="dim">Adapter is ready for ily-x events
+<code>{ts,session,actorClass,type,scene,world,stage,subject,x,y,holdMs,gesture,sinceLastTap,sinceSession,outcome}</code>.
+Nothing is fabricated. Import an export, load the labelled fixture to verify the maths, or wait for the ily-x event action to land and refresh.</span></div>
+
+<section class="card"><h2>Controls</h2><div class="row" id="actors" role="group" aria-label="Actor (never merged)"></div>
+<div class="row" style="margin-top:8px" id="periods" role="group" aria-label="Period"></div>
+<div class="row" style="margin-top:8px">
+<label>Scene <select id="sceneFilter"><option value="">All scenes</option></select></label>
+<label>Search log <input id="q" type="search" placeholder="type, subject, outcome…"></label>
+<button id="exportCsv">Export CSV</button><button id="exportJson">Export JSON</button>
+<label class="pill">Import JSON/CSV <input id="importFile" type="file" accept=".json,.csv" style="border:0;padding:0;min-height:0"></label>
+<button id="fixtureBtn">Load labelled fixture (verification only)</button><button id="clearFixture" hidden>Clear fixture</button>
+</div><p class="dim" id="sourceLine"></p></section>
+
+<section class="card"><h2>Totals — <span class="actorName"></span> · <span class="periodName"></span></h2><div class="grid" id="totals"></div></section>
+
+<section class="card"><h2>Historical / period averages</h2><p class="dim">Session = latest session for this actor. Day = Brisbane calendar today. Week = last 7 days. All = everything recorded. Averages are per-event unless labelled per-session / per-active-day.</p>
+<div class="scroll"><table id="averages"></table></div></section>
+
+<section class="card"><h2>Tap heatmap</h2><p class="dim" id="heatMeta"></p><canvas class="heat" id="heat" width="400" height="640"></canvas>
+<p class="dim">20×32 normalised grid (x→, y↓). Period + actor + scene filters above apply. No combined-actor heatmap exists, by design.</p></section>
+
+<section class="card"><h2>Game metrics</h2><div class="grid" id="game"></div>
+<div id="secretBox"></div></section>
+
+<section class="card"><h2>Breakdowns</h2><div id="breakdowns"></div></section>
+
+<section class="card"><h2>Charts</h2><h3>Events by Brisbane day (last 14)</h3><div class="bars" id="dayChart" style="margin-bottom:24px"></div>
+<h3>Hold duration histogram (ms)</h3><div class="bars" id="holdChart" style="margin-bottom:24px"></div>
+<h3>Time since last tap histogram (ms)</h3><div class="bars" id="gapChart" style="margin-bottom:24px"></div></section>
+
+<section class="card"><h2>Event log — exact fields</h2><p class="dim" id="logMeta"></p>
+<div class="scroll"><table id="log"></table></div></section>
+</main>
+
+<script id="metrics">
+"use strict";
+/* Pure metrics engine — also extracted by tests/fixture-test.mjs.
+   Canonical event: {ts,session,actorClass,type,scene,world,stage,
+   subject,x,y,holdMs,gesture:[{x,y,t}],sinceLastTap,sinceSession,outcome}
+   x/y normalised 0..1. outcome: string or {result,amount,...}. */
+const ACTORS=["recipient","owner","guest","other"];
+const PERIODS=[["session","Latest session"],["day","Today (Brisbane)"],["week","Last 7 days"],["month","Last 30 days"],["all","All time"]];
+function num(v){const n=Number(v);return Number.isFinite(n)?n:null}
+function normActor(v){v=String(v??"").toLowerCase();if(["recipient","riss","her"].includes(v))return"recipient";if(["owner","dayne"].includes(v))return"owner";if(["guest","pages","anonymous"].includes(v))return"guest";return v?"other":"other"}
+function normalizeEvent(e){
+ if(!e||typeof e!=="object")return null;
+ const ts=num(e.ts??e.timestamp??e.occurredAtMs)??(e.occurredAt||e.createdAt?Date.parse(e.occurredAt||e.createdAt):null);
+ if(ts===null||!Number.isFinite(ts))return null;
+ let gesture=e.gesture??e.path??e.points??null;
+ if(typeof gesture==="string"){try{gesture=JSON.parse(gesture)}catch{gesture=null}}
+ if(Array.isArray(gesture))gesture=gesture.map(p=>Array.isArray(p)?{x:num(p[0]),y:num(p[1]),t:num(p[2])}:{x:num(p.x),y:num(p.y),t:num(p.t??p.ts)}).filter(p=>p.x!==null&&p.y!==null);
+ else gesture=null;
+ return{ts,session:String(e.session??e.sessionId??"unknown"),actorClass:normActor(e.actorClass??e.viewerKind??e.actor),
+  type:String(e.type??e.kind??"event"),scene:e.scene??null,world:e.world??null,stage:e.stage??null,
+  subject:e.subject??e.entity??e.target??null,x:num(e.x),y:num(e.y),
+  holdMs:num(e.holdMs??e.hold??e.durationMs),gesture,
+  sinceLastTap:num(e.sinceLastTap??e.sinceLastTapMs),sinceSession:num(e.sinceSession??e.sinceSessionMs??e.sincePageOpenMs),
+  outcome:e.outcome??e.result??e.detail??null};
+}
+function outcomeText(o){return o==null?"":typeof o==="object"?String(o.result??o.status??JSON.stringify(o)):String(o)}
+function outcomeAmount(o){return o&&typeof o==="object"?num(o.amount??o.value??o.count):null}
+function brisbaneDay(ms){return new Date(ms+10*3600e3).toISOString().slice(0,10)}
+function inPeriod(e,period,now,latestSession){
+ if(period==="all")return true;
+ if(period==="session")return e.session===latestSession;
+ if(period==="day")return brisbaneDay(e.ts)===brisbaneDay(now);
+ if(period==="week")return e.ts>=now-7*86400e3;
+ if(period==="month")return e.ts>=now-30*86400e3;
+ return true;
+}
+function stats(vals){const v=vals.filter(x=>x!==null&&Number.isFinite(x)).sort((a,b)=>a-b);
+ if(!v.length)return{n:0,mean:null,median:null,p95:null,min:null,max:null,sum:0};
+ const sum=v.reduce((a,b)=>a+b,0);
+ return{n:v.length,mean:sum/v.length,median:v[Math.floor((v.length-1)/2)],
+  p95:v[Math.min(v.length-1,Math.floor(v.length*.95))],min:v[0],max:v[v.length-1],sum}}
+function gestureLength(g){if(!g||g.length<2)return null;let L=0;for(let i=1;i<g.length;i++)L+=Math.hypot(g[i].x-g[i-1].x,g[i].y-g[i-1].y);return L}
+const isTap=e=>/tap|click|press/.test(e.type);
+function summarise(events,now){
+ const taps=events.filter(isTap),sessions=new Set(events.map(e=>e.session));
+ const days=new Set(events.map(e=>brisbaneDay(e.ts)));
+ const hold=stats(events.map(e=>e.holdMs)),gap=stats(events.map(e=>e.sinceLastTap)),
+  since=stats(events.map(e=>e.sinceSession)),glen=stats(events.map(e=>gestureLength(e.gesture)));
+ const count=(re,field="type")=>events.filter(e=>re.test(String(e[field]??""))).length;
+ const subjectCount=re=>events.filter(e=>re.test(String(e.subject??""))||re.test(e.type)).length;
+ const shimmerEvents=events.filter(e=>/shimmer/.test(e.type)||/shimmer/.test(String(e.subject??"")));
+ const shimmer=shimmerEvents.reduce((a,e)=>a+(outcomeAmount(e.outcome)??1),0);
+ const throws_=events.filter(e=>/ball.*throw|throw.*ball/.test(e.type));
+ const hoopSink=events.filter(e=>/hoop/.test(e.type)&&/sink|sunk|score|through|success/.test(outcomeText(e.outcome)+" "+e.type));
+ const spanMs=events.length?Math.max(...events.map(e=>e.ts))-Math.min(...events.map(e=>e.ts)):0;
+ return{events:events.length,taps:taps.length,sessions:sessions.size,activeDays:days.size,
+  first:events.length?Math.min(...events.map(e=>e.ts)):null,last:events.length?Math.max(...events.map(e=>e.ts)):null,spanMs,
+  tapsPerSession:sessions.size?taps.length/sessions.size:null,
+  tapsPerActiveDay:days.size?taps.length/days.size:null,
+  eventsPerSession:sessions.size?events.length/sessions.size:null,
+  hold,gap,sinceSession:since,gestureLength:glen,
+  gestures:events.filter(e=>e.gesture&&e.gesture.length>1).length,
+  scenesViewed:new Set(events.filter(e=>e.scene).map(e=>e.scene)).size,
+  worldsVisited:new Set(events.filter(e=>e.world).map(e=>e.world)).size,
+  stagesCompleted:count(/stage.*(complete|done)|complete.*stage/),
+  itemsFound:count(/item.*(found|collect|pickup)|found.*item/),
+  shimmer,shimmerEvents:shimmerEvents.length,updates:count(/update/),
+  bullseye:subjectCount(/bullseye/),centre:subjectCount(/centre|center|dead-centre|dot/),
+  ballTaps:events.filter(e=>/ball/.test(String(e.subject??""))&&isTap(e)||/ball.*tap/.test(e.type)).length,
+  ballThrows:throws_.length,hoopTaps:subjectCount(/hoop/),
+  hoopsSunk:hoopSink.length,hoopAccuracy:throws_.length?hoopSink.length/throws_.length:null,
+  secret:events.filter(e=>/secret/.test(e.type)||/secret/.test(String(e.subject??""))),
+  deaths:count(/death|die/),failures:count(/fail/),
+  tapRatePerMin:spanMs>0?taps.length/(spanMs/60000):null};
+}
+function heatmap(events,cols=20,rows=32){const cells=new Array(cols*rows).fill(0);let plotted=0;
+ for(const e of events){if(e.x===null||e.y===null)continue;
+  const c=Math.min(cols-1,Math.max(0,Math.floor(e.x*cols))),r=Math.min(rows-1,Math.max(0,Math.floor(e.y*rows)));
+  cells[r*cols+c]++;plotted++}
+ return{cols,rows,cells,max:Math.max(0,...cells),plotted}}
+function breakdown(events,key){const m=new Map();
+ for(const e of events){const k=e[key]??"(none)";if(!m.has(k))m.set(k,[]);m.get(k).push(e)}
+ return[...m.entries()].map(([name,ev])=>({name,count:ev.length,taps:ev.filter(isTap).length,
+  pct:events.length?ev.length/events.length:0,avgHold:stats(ev.map(e=>e.holdMs)).mean,
+  avgGap:stats(ev.map(e=>e.sinceLastTap)).mean,last:Math.max(...ev.map(e=>e.ts)),
+  sessions:new Set(ev.map(e=>e.session)).size})).sort((a,b)=>b.count-a.count)}
+function toCSV(events){const cols=["ts","isoBrisbane","session","actorClass","type","scene","world","stage","subject","x","y","holdMs","gesture","sinceLastTap","sinceSession","outcome"];
+ const esc=v=>{v=v==null?"":typeof v==="object"?JSON.stringify(v):String(v);return/[",\n]/.test(v)?'"'+v.replaceAll('"','""')+'"':v};
+ return[cols.join(","),...events.map(e=>cols.map(c=>esc(c==="isoBrisbane"?new Date(e.ts+10*3600e3).toISOString().replace("Z","+10:00"):e[c])).join(","))].join("\n")}
+function parseCSV(text){const rows=[];let row=[],cell="",q=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(q){if(c==='"'&&text[i+1]==='"'){cell+='"';i++}else if(c==='"')q=false;else cell+=c}
+  else if(c==='"')q=true;else if(c===","){row.push(cell);cell=""}
+  else if(c==="\n"){row.push(cell);rows.push(row);row=[];cell=""}else if(c!=="\r")cell+=c}
+ if(cell||row.length){row.push(cell);rows.push(row)}
+ const head=rows.shift()||[];return rows.filter(r=>r.length>1).map(r=>Object.fromEntries(head.map((h,i)=>[h,r[i]])))}
+</script>
+
+<script>
+const $=id=>document.getElementById(id);
+let raw=[],source="none",actor="recipient",period="all",fixture=false;
+const fmt=(v,d=1)=>v===null||v===undefined||!Number.isFinite(v)?"—":Number(v).toLocaleString("en-AU",{maximumFractionDigits:d});
+const fmtMs=v=>v===null||v===undefined?"—":v<1000?fmt(v,0)+" ms":v<60000?fmt(v/1000,2)+" s":fmt(v/60000,2)+" min";
+const fmtTime=ts=>ts?new Intl.DateTimeFormat("en-AU",{timeZone:"Australia/Brisbane",day:"numeric",month:"short",hour:"numeric",minute:"2-digit",second:"2-digit"}).format(ts):"—";
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function loadLocal(){
+ const candidates=[];
+ if(Array.isArray(window.__ILY_X_EVENTS__))candidates.push(["window.__ILY_X_EVENTS__",window.__ILY_X_EVENTS__]);
+ for(const k of["ily-x-events","ily-x-telemetry-events","ily-x-activity-events"]){
+  try{const v=JSON.parse(localStorage.getItem(k)||"null");if(Array.isArray(v))candidates.push(["localStorage "+k,v])}catch{}}
+ if(candidates.length){source=candidates[0][0];raw=candidates[0][1].map(normalizeEvent).filter(Boolean)}
+}
+function fixtureEvents(){
+ const now=Date.now(),ev=[];let t=now-8*86400e3;
+ const add=(actorClass,session,type,scene,world,stage,subject,x,y,holdMs,gesture,sinceLastTap,sinceSession,outcome,dt=60000)=>{
+  t+=dt;ev.push(normalizeEvent({ts:t,session,actorClass,type,scene,world,stage,subject,x,y,holdMs,gesture,sinceLastTap,sinceSession,outcome}))};
+ for(let i=0;i<20;i++)add("recipient","fix-r1","tap","dark-room","dark","stage-1",i%5?"dot":"bullseye",.5+(i%3-1)*.02,.5,100+i*10,null,i?1000:null,i*1000,i%5?"hit":"bullseye");
+ add("recipient","fix-r1","shimmer-collected","dark-room","dark","stage-1","shimmer",.6,.4,200,null,2000,21000,{result:"collected",amount:7});
+ add("recipient","fix-r1","item-found","surgery","kafka","stage-2","scalpel",.3,.7,300,null,3000,24000,"found");
+ add("recipient","fix-r1","ball-throw","dark-room","dark","stage-1","ball",.5,.8,450,[{x:.5,y:.8,t:0},{x:.52,y:.5,t:200},{x:.55,y:.2,t:450}],4000,28000,"thrown");
+ add("recipient","fix-r1","hoop-sunk","dark-room","dark","stage-1","hoop",.55,.2,120,null,1000,29000,"sunk");
+ add("recipient","fix-r1","stage-complete","dark-room","dark","stage-1",null,.5,.5,100,null,5000,34000,"complete");
+ for(let i=0;i<4;i++)add("owner","fix-o1","tap","dark-room","dark","stage-1","centre",.5,.5,80,null,i?500:null,i*500,"hit");
+ add("owner","fix-o1","secret-control","dark-room","dark","stage-1","secret-hoop-sink",.05,.05,900,null,9000,11000,"toggled");
+ return ev;
+}
+function filtered(){
+ const now=Date.now();
+ const mine=raw.filter(e=>e.actorClass===actor);
+ const latest=mine.length?mine.reduce((a,e)=>e.ts>a.ts?e:a).session:null;
+ let ev=mine.filter(e=>inPeriod(e,period,now,latest));
+ const sc=$("sceneFilter").value;if(sc)ev=ev.filter(e=>(e.scene??"")===sc);
+ return ev.sort((a,b)=>a.ts-b.ts);
+}
+function stat(label,value,note=""){return`<div class="stat"><b>${esc(value)}</b><span>${esc(label)}${note?" · "+esc(note):""}</span></div>`}
+function bars(el,items){const max=Math.max(1,...items.map(i=>i.count));
+ el.innerHTML=items.map(i=>`<div class="bar" title="${esc(i.label)}: ${i.count}" style="height:${Math.max(2,i.count/max*100)}%"><i>${esc(i.label)}</i></div>`).join("")||'<span class="dim">No data</span>'}
+function hist(vals,edges){return edges.map((edge,i)=>({label:i===0?"<"+edge:edges[i-1]+"–"+edge,
+ count:vals.filter(v=>v!==null&&(i===0?v<edge:v>=edges[i-1]&&v<edge)).length}))
+ .concat([{label:"≥"+edges.at(-1),count:vals.filter(v=>v!==null&&v>=edges.at(-1)).length}])}
+
+function render(){
+ document.querySelectorAll(".actorName").forEach(e=>e.textContent=actor);
+ document.querySelectorAll(".periodName").forEach(e=>e.textContent=PERIODS.find(p=>p[0]===period)[1]);
+ $("actors").innerHTML=ACTORS.map(a=>`<button data-actor="${a}" aria-pressed="${a===actor}">${a} (${raw.filter(e=>e.actorClass===a).length})</button>`).join("");
+ $("periods").innerHTML=PERIODS.map(([p,l])=>`<button data-period="${p}" aria-pressed="${p===period}">${l}</button>`).join("");
+ document.querySelectorAll("[data-actor]").forEach(b=>b.onclick=()=>{actor=b.dataset.actor;render()});
+ document.querySelectorAll("[data-period]").forEach(b=>b.onclick=()=>{period=b.dataset.period;render()});
+ const scenes=[...new Set(raw.map(e=>e.scene).filter(Boolean))].sort();
+ const cur=$("sceneFilter").value;
+ $("sceneFilter").innerHTML='<option value="">All scenes</option>'+scenes.map(s=>`<option ${s===cur?"selected":""}>${esc(s)}</option>`).join("");
+ $("empty").hidden=raw.length>0;
+ $("sourceLine").textContent=`Source: ${source}${fixture?" (labelled fixture — not real activity)":""} · ${raw.length} exact events loaded · Brisbane time · actor classes never merged.`;
+ const ev=filtered(),now=Date.now(),s=summarise(ev,now);
+ $("totals").innerHTML=[
+  stat("events",fmt(s.events,0)),stat("taps",fmt(s.taps,0)),stat("sessions",fmt(s.sessions,0)),
+  stat("active days",fmt(s.activeDays,0)),stat("first seen",fmtTime(s.first)),stat("last seen",fmtTime(s.last)),
+  stat("avg hold",fmtMs(s.hold.mean),"median "+fmtMs(s.hold.median)),
+  stat("avg since last tap",fmtMs(s.gap.mean),"median "+fmtMs(s.gap.median)),
+  stat("avg since page open",fmtMs(s.sinceSession.mean)),
+  stat("gestures drawn",fmt(s.gestures,0),"avg length "+fmt(s.gestureLength.mean,3)),
+  stat("tap rate",fmt(s.tapRatePerMin,2)+"/min","within recorded span"),
+  stat("scenes viewed",fmt(s.scenesViewed,0)),stat("worlds visited",fmt(s.worldsVisited,0)),
+  stat("stages completed",fmt(s.stagesCompleted,0)),stat("items found",fmt(s.itemsFound,0)),
+ ].join("");
+ /* period averages table: session/day/week/all for this actor only */
+ const mine=raw.filter(e=>e.actorClass===actor);
+ const latest=mine.length?mine.reduce((a,e)=>e.ts>a.ts?e:a).session:null;
+ const cols=[["session","Latest session"],["day","Today"],["week","7 days"],["all","All time"]];
+ const sums=cols.map(([p])=>summarise(mine.filter(e=>inPeriod(e,p,now,latest)),now));
+ const rows=[["Events",x=>fmt(x.events,0)],["Taps",x=>fmt(x.taps,0)],["Sessions",x=>fmt(x.sessions,0)],
+  ["Taps / session",x=>fmt(x.tapsPerSession,2)],["Taps / active day",x=>fmt(x.tapsPerActiveDay,2)],
+  ["Events / session",x=>fmt(x.eventsPerSession,2)],
+  ["Hold mean / median / p95",x=>[x.hold.mean,x.hold.median,x.hold.p95].map(fmtMs).join(" / ")],
+  ["Since-last-tap mean / median",x=>[x.gap.mean,x.gap.median].map(fmtMs).join(" / ")],
+  ["Since-page-open mean",x=>fmtMs(x.sinceSession.mean)],
+  ["Gesture avg length",x=>fmt(x.gestureLength.mean,3)],["Gestures",x=>fmt(x.gestures,0)],
+  ["Shimmer collected",x=>fmt(x.shimmer,0)],["Bullseye taps",x=>fmt(x.bullseye,0)],
+  ["Centre/dot taps",x=>fmt(x.centre,0)],["Ball taps / throws",x=>fmt(x.ballTaps,0)+" / "+fmt(x.ballThrows,0)],
+  ["Hoops sunk / accuracy",x=>fmt(x.hoopsSunk,0)+" / "+(x.hoopAccuracy===null?"—":fmt(x.hoopAccuracy*100,1)+"%")],
+  ["Items / stages done",x=>fmt(x.itemsFound,0)+" / "+fmt(x.stagesCompleted,0)]];
+ $("averages").innerHTML="<tr><th>Metric</th>"+cols.map(c=>`<th>${c[1]}</th>`).join("")+"</tr>"+
+  rows.map(([label,f])=>`<tr><td>${label}</td>${sums.map(x=>`<td>${esc(f(x))}</td>`).join("")}</tr>`).join("");
+ /* heatmap */
+ const h=heatmap(ev.filter(isTap)),ctx=$("heat").getContext("2d");
+ ctx.clearRect(0,0,400,640);
+ h.cells.forEach((c,i)=>{if(!c)return;const x=i%20*20,y=Math.floor(i/20)*20,a=.15+.85*(c/h.max);
+  ctx.fillStyle=`rgba(255,${Math.round(180-140*c/h.max)},90,${a})`;ctx.fillRect(x,y,20,20)});
+ ctx.strokeStyle="rgba(255,255,255,.08)";for(let i=0;i<=20;i++){ctx.beginPath();ctx.moveTo(i*20,0);ctx.lineTo(i*20,640);ctx.stroke()}
+ $("heatMeta").textContent=`${actor} · ${PERIODS.find(p=>p[0]===period)[1]} · ${h.plotted} taps plotted · hottest cell ${h.max}`;
+ /* game metrics */
+ $("game").innerHTML=[
+  stat("shimmer collected",fmt(s.shimmer,0),s.shimmerEvents+" events"),stat("updates",fmt(s.updates,0)),
+  stat("bullseye taps",fmt(s.bullseye,0)),stat("centre/dot taps",fmt(s.centre,0)),
+  stat("ball taps",fmt(s.ballTaps,0)),stat("ball throws",fmt(s.ballThrows,0)),
+  stat("hoop taps",fmt(s.hoopTaps,0)),stat("hoops sunk",fmt(s.hoopsSunk,0)),
+  stat("hoop accuracy",s.hoopAccuracy===null?"—":fmt(s.hoopAccuracy*100,1)+"%","sunk ÷ throws"),
+  stat("items found",fmt(s.itemsFound,0)),stat("stages completed",fmt(s.stagesCompleted,0)),
+  stat("deaths / failures",fmt(s.deaths,0)+" / "+fmt(s.failures,0)),
+ ].join("");
+ /* secret controls: owner-visible only */
+ $("secretBox").innerHTML=actor==="owner"
+  ?`<h3>Secret controls (owner-visible)</h3>${s.secret.length?s.secret.map(e=>`<span class="pill">${esc(fmtTime(e.ts))} · ${esc(e.type)} · ${esc(e.subject??"")} · ${esc(outcomeText(e.outcome))}</span>`).join(""):'<p class="dim">No secret-control events recorded for owner in this period.</p>'}`
+  :`<p class="dim">Secret-control detail is owner-visible only and is not shown for actor “${esc(actor)}”.</p>`;
+ /* breakdowns */
+ $("breakdowns").innerHTML=[["scene","Scenes viewed"],["world","Worlds visited"],["stage","Stages"],["subject","Tap subjects / entities"],["type","Event types"]]
+  .map(([key,label])=>{const b=breakdown(ev,key);
+   return`<h3>${label}</h3>${b.length?`<div class="scroll"><table><tr><th>${key}</th><th>Events</th><th>Taps</th><th>%</th><th>Sessions</th><th>Avg hold</th><th>Avg since last tap</th><th>Last</th></tr>${
+    b.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.count}</td><td>${r.taps}</td><td>${fmt(r.pct*100,1)}%</td><td>${r.sessions}</td><td>${fmtMs(r.avgHold)}</td><td>${fmtMs(r.avgGap)}</td><td>${esc(fmtTime(r.last))}</td></tr>`).join("")}</table></div>`:'<p class="dim">None recorded.</p>'}`}).join("");
+ /* charts */
+ const dayItems=[];for(let i=13;i>=0;i--){const d=brisbaneDay(now-i*86400e3);
+  dayItems.push({label:d.slice(5),count:mine.filter(e=>brisbaneDay(e.ts)===d).length})}
+ bars($("dayChart"),dayItems);
+ bars($("holdChart"),hist(ev.map(e=>e.holdMs),[100,250,500,1000,2000,5000]));
+ bars($("gapChart"),hist(ev.map(e=>e.sinceLastTap),[250,500,1000,2000,5000,15000,60000]));
+ /* log */
+ const q=$("q").value.toLowerCase();
+ const log=ev.filter(e=>!q||JSON.stringify(e).toLowerCase().includes(q)).slice(-300).reverse();
+ $("logMeta").textContent=`Showing ${log.length} of ${ev.length} filtered events (newest first, cap 300; export gets all filtered).`;
+ $("log").innerHTML="<tr><th>Time (Brisbane)</th><th>Session</th><th>Actor</th><th>Type</th><th>Scene / World / Stage</th><th>Subject</th><th>x, y</th><th>Hold</th><th>Gesture</th><th>Since last tap</th><th>Since page open</th><th>Outcome</th></tr>"+
+  log.map(e=>`<tr><td>${esc(fmtTime(e.ts))}<br><span class="dim">${e.ts}</span></td><td>${esc(e.session)}</td><td>${esc(e.actorClass)}</td><td>${esc(e.type)}</td>
+   <td>${esc(e.scene??"—")} / ${esc(e.world??"—")} / ${esc(e.stage??"—")}</td><td>${esc(e.subject??"—")}</td>
+   <td>${e.x===null?"—":fmt(e.x,4)+", "+fmt(e.y,4)}</td><td>${fmtMs(e.holdMs)}</td>
+   <td>${e.gesture&&e.gesture.length>1?`<svg class="gesture" viewBox="0 0 100 100"><polyline fill="none" stroke="#6be7ff" stroke-width="3" points="${e.gesture.map(p=>fmt(p.x*100,1)+","+fmt(p.y*100,1)).join(" ")}"/></svg><br><span class="dim">${e.gesture.length} pts · len ${fmt(gestureLength(e.gesture),3)}</span>`:"—"}</td>
+   <td>${fmtMs(e.sinceLastTap)}</td><td>${fmtMs(e.sinceSession)}</td><td>${esc(outcomeText(e.outcome)||"—")}</td></tr>`).join("");
+}
+function download(name,text,type){const a=document.createElement("a");
+ a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+$("exportCsv").onclick=()=>download(`ily-x-activity-${actor}-${period}.csv`,toCSV(filtered()),"text/csv");
+$("exportJson").onclick=()=>download(`ily-x-activity-${actor}-${period}.json`,JSON.stringify(filtered(),null,2),"application/json");
+$("sceneFilter").onchange=render;$("q").oninput=render;
+$("fixtureBtn").onclick=()=>{raw=fixtureEvents();source="fixture";fixture=true;$("clearFixture").hidden=false;render()};
+$("clearFixture").onclick=()=>{raw=[];source="none";fixture=false;$("clearFixture").hidden=true;loadLocal();render()};
+$("importFile").onchange=async e=>{const f=e.target.files[0];if(!f)return;const text=await f.text();
+ try{const parsed=f.name.endsWith(".csv")?parseCSV(text):JSON.parse(text);
+  const arr=Array.isArray(parsed)?parsed:parsed.events||[];
+  raw=arr.map(normalizeEvent).filter(Boolean);source="imported "+f.name;fixture=false;render();
+ }catch(err){alert("Import failed: "+err.message)}};
+loadLocal();render();
+</script></body></html>
